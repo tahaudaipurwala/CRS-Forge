@@ -1172,6 +1172,82 @@ def _cmd_propose_scope_renewal(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_check_llm_connector(args: argparse.Namespace) -> int:
+    """Verify LLM endpoint egress policy, scope authorization, and credential readiness."""
+    from crs_forge.llm.connectors import (
+        FencedLLMConnector,
+        LLMConnectorConfig,
+        LLMProviderKind,
+    )
+
+    cfg = LLMConnectorConfig(
+        provider=LLMProviderKind(args.provider),
+        model=args.model,
+        base_url=args.base_url,
+        api_key_env=args.api_key_env,
+        max_total_tokens_budget=args.max_tokens_budget,
+    )
+    raw_scope = Path(args.scope_file).read_text(encoding="utf-8") if args.scope_file else None
+    trusted_keys = (
+        json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+        if args.trusted_keys
+        else None
+    )
+
+    connector = FencedLLMConnector(cfg)
+    report = connector.audit_readiness(
+        raw_scope_json=raw_scope,
+        trusted_public_keys=trusted_keys,
+        audit_log_path=args.audit_log if trusted_keys is not None else None,
+    )
+    print(json.dumps(report.to_dict(), indent=2))
+    return 0 if report.ready else 1
+
+
+def _cmd_scan_polyglot(args: argparse.Namespace) -> int:
+    """Scan C/C++, JS/TS, Dockerfile, and Terraform targets with optional C++ Guard scope enforcement."""
+    from crs_forge.pipeline.polyglot_scanners import (
+        polyglot_report_to_sarif,
+        run_guard_mediated_polyglot_scan,
+        scan_polyglot_targets,
+    )
+
+    if args.scope_file:
+        if not args.trusted_keys:
+            raise ValueError("--trusted-keys is required when --scope-file is specified.")
+        raw_scope = Path(args.scope_file).read_text(encoding="utf-8")
+        trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+        report = run_guard_mediated_polyglot_scan(
+            raw_scope_json=raw_scope,
+            trusted_public_keys=trusted_keys,
+            audit_log_path=args.audit_log,
+            operator_id=args.operator_id,
+            workspace_dir=args.workspace_dir,
+            target_files=args.target or [],
+        )
+    else:
+        report = scan_polyglot_targets(
+            workspace_dir=args.workspace_dir,
+            target_files=args.target or [],
+        )
+
+    report_dict = report.to_dict()
+    if args.json_out:
+        jpath = Path(args.json_out)
+        jpath.parent.mkdir(parents=True, exist_ok=True)
+        jpath.write_text(json.dumps(report_dict, indent=2), encoding="utf-8")
+
+    if args.sarif_out:
+        spath = Path(args.sarif_out)
+        spath.parent.mkdir(parents=True, exist_ok=True)
+        spath.write_text(json.dumps(polyglot_report_to_sarif(report), indent=2), encoding="utf-8")
+
+    print(json.dumps(report_dict, indent=2))
+    if report.guard_authorized is False:
+        return 1
+    return 1 if report.exceeds_threshold(args.fail_on_severity) else 0
+
+
 def _cmd_test_llm_fence(args: argparse.Namespace) -> int:
     fence = PromptInjectionFence()
     fenced = fence.build_analysis_prompt(
@@ -1621,6 +1697,45 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--epoch-seconds", type=int, default=None)
     p_ren.add_argument("--out", default=None)
     p_ren.set_defaults(func=_cmd_propose_scope_renewal)
+
+    # ---- Phase 18: live & local LLM connector readiness and egress audit ----
+    p_llm = subparsers.add_parser(
+        "check-llm-connector",
+        help="Verify LLM endpoint egress policy, scope authorization, and credential readiness.",
+    )
+    p_llm.add_argument(
+        "--provider",
+        required=True,
+        choices=["openai_compatible", "anthropic", "ollama"],
+    )
+    p_llm.add_argument("--model", required=True)
+    p_llm.add_argument("--base-url", required=True)
+    p_llm.add_argument("--api-key-env", default=None)
+    p_llm.add_argument("--max-tokens-budget", type=int, default=16000)
+    p_llm.add_argument("--scope-file", default=None)
+    p_llm.add_argument("--trusted-keys", default=None)
+    p_llm.add_argument("--audit-log", default="logs/cli_guard_audit.jsonl")
+    p_llm.set_defaults(func=_cmd_check_llm_connector)
+
+    # ---- Phase 19: polyglot C/C++, JS/TS, Dockerfile & Terraform scanners ----
+    p_poly = subparsers.add_parser(
+        "scan-polyglot",
+        help="Scan C/C++, JS/TS, Dockerfile, and Terraform targets with optional C++ Guard scope enforcement.",
+    )
+    p_poly.add_argument("--workspace-dir", default=None)
+    p_poly.add_argument("--target", action="append", default=[])
+    p_poly.add_argument("--scope-file", default=None)
+    p_poly.add_argument("--trusted-keys", default=None)
+    p_poly.add_argument("--operator-id", default="polyglot-scanner@crs-forge.local")
+    p_poly.add_argument("--audit-log", default="logs/cli_guard_audit.jsonl")
+    p_poly.add_argument(
+        "--fail-on-severity",
+        default="HIGH",
+        choices=["LOW", "MEDIUM", "HIGH", "CRITICAL", "NONE"],
+    )
+    p_poly.add_argument("--json-out", default=None)
+    p_poly.add_argument("--sarif-out", default=None)
+    p_poly.set_defaults(func=_cmd_scan_polyglot)
 
     p_fence = subparsers.add_parser("test-llm-fence", help="Verify prompt-injection neutralization on a code snippet.")
     p_fence.add_argument("--file-path", default="src/sample.py")

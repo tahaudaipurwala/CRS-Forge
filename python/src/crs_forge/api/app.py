@@ -210,6 +210,37 @@ class ProposeScopeRenewalRequest(BaseModel):
     eval_epoch_seconds: Optional[int] = None
 
 
+# ---------------------------------------------------------------------------
+# Phase 18 — LLM connector readiness request model
+# ---------------------------------------------------------------------------
+
+
+class LLMConnectorCheckRequest(BaseModel):
+    """Request body for POST /api/v1/llm/connector-check."""
+
+    provider: str
+    model: str
+    base_url: str
+    api_key_env: Optional[str] = None
+    max_total_tokens_budget: int = 16000
+    raw_scope_json: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Phase 19 — Polyglot scanner request model
+# ---------------------------------------------------------------------------
+
+
+class PolyglotScanRequest(BaseModel):
+    """Request body for POST /api/v1/scan/polyglot."""
+
+    workspace_dir: Optional[str] = None
+    target_files: list[str] = Field(default_factory=list)
+    raw_scope_json: Optional[str] = None
+    operator_id: str = "api-polyglot-scanner@crs-forge.local"
+    fail_on_severity: str = "HIGH"
+
+
 def _load_trusted_keys_from_env() -> dict[str, str]:
     raw = os.environ.get("CRS_GUARD_TRUSTED_KEYS_JSON", "").strip()
     if not raw:
@@ -1333,6 +1364,79 @@ def create_app(
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # ------------------------------------------------------------------
+    # Phase 18 — LLM connector readiness & egress audit
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/llm/connector-check")
+    def check_llm_connector_endpoint(payload: LLMConnectorCheckRequest) -> dict[str, Any]:
+        """Verify LLM endpoint egress policy, scope authorization, and credential readiness."""
+        from crs_forge.llm.connectors import (
+            FencedLLMConnector,
+            LLMConnectorConfig,
+            LLMProviderKind,
+        )
+
+        try:
+            cfg = LLMConnectorConfig(
+                provider=LLMProviderKind(payload.provider),
+                model=payload.model,
+                base_url=payload.base_url,
+                api_key_env=payload.api_key_env,
+                max_total_tokens_budget=payload.max_total_tokens_budget,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        connector = FencedLLMConnector(cfg)
+        report = connector.audit_readiness(
+            raw_scope_json=payload.raw_scope_json,
+            trusted_public_keys=resolved_keys,
+            audit_log_path=resolved_audit_path if resolved_keys else None,
+        )
+        return report.to_dict()
+
+    # ------------------------------------------------------------------
+    # Phase 19 — Polyglot C/C++, JS/TS, Dockerfile & Terraform scanners
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/scan/polyglot")
+    def scan_polyglot_endpoint(payload: PolyglotScanRequest) -> dict[str, Any]:
+        """Scan C/C++, JS/TS, Dockerfile, and Terraform targets with optional C++ Guard scope enforcement."""
+        from crs_forge.pipeline.polyglot_scanners import (
+            run_guard_mediated_polyglot_scan,
+            scan_polyglot_targets,
+        )
+
+        if not payload.workspace_dir and not payload.target_files:
+            raise HTTPException(
+                status_code=400,
+                detail="Either workspace_dir or target_files must be provided.",
+            )
+
+        try:
+            if payload.raw_scope_json:
+                report = run_guard_mediated_polyglot_scan(
+                    raw_scope_json=payload.raw_scope_json,
+                    trusted_public_keys=resolved_keys,
+                    audit_log_path=resolved_audit_path,
+                    operator_id=payload.operator_id,
+                    workspace_dir=payload.workspace_dir,
+                    target_files=payload.target_files,
+                )
+            else:
+                report = scan_polyglot_targets(
+                    workspace_dir=payload.workspace_dir,
+                    target_files=payload.target_files,
+                )
+            exceeded = report.exceeds_threshold(payload.fail_on_severity)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        body = report.to_dict()
+        body["threshold_exceeded"] = exceeded
+        return body
 
     return application
 
