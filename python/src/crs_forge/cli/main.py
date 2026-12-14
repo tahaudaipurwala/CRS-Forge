@@ -1654,6 +1654,611 @@ def _cmd_watchtower_check(args: argparse.Namespace) -> int:
     return 0 if status_doc["watchtower_status"] == "HEALTHY" else 1
 # === END PHASE 26 ===
 
+def _cmd_seal_evidence_vault(args: argparse.Namespace) -> int:
+    from crs_forge.trust_center.evidence_vault import seal_evidence_vault
+
+    envelope = seal_evidence_vault(
+        org_name=args.org_name,
+        project_id=args.project_id,
+        artifact_paths=args.artifacts,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+        base_dir=args.base_dir,
+    )
+    out_p = Path(args.out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+    print(json.dumps(envelope, indent=2))
+    return 0
+
+
+def _cmd_verify_evidence_vault(args: argparse.Namespace) -> int:
+    from crs_forge.trust_center.evidence_vault import verify_evidence_vault
+
+    envelope = json.loads(Path(args.vault_file).read_text(encoding="utf-8"))
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    res = verify_evidence_vault(
+        envelope,
+        trusted_keys,
+        base_dir=args.base_dir,
+        verify_files_on_disk=not args.signature_only,
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_generate_certin_dossier(args: argparse.Namespace) -> int:
+    from crs_forge.trust_center.cert_in_dossier import (
+        generate_certin_incident_dossier,
+        render_certin_dossier_html,
+    )
+
+    envelope = generate_certin_incident_dossier(
+        org_name=args.org_name,
+        project_id=args.project_id,
+        incident_title=args.title,
+        incident_category=args.category,
+        severity=args.severity,
+        detected_at_utc=args.detected_at,
+        contained_at_utc=args.contained_at,
+        remediated_at_utc=args.remediated_at,
+        affected_assets=args.assets,
+        guard_audit_head_hash=args.guard_audit_hash or "",
+        remediation_attestation_id=args.attestation_id or "",
+        openvex_status=args.openvex_status,
+        summary=args.summary or "",
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    out_p = Path(args.out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+
+    if args.html_out:
+        hp = Path(args.html_out)
+        hp.parent.mkdir(parents=True, exist_ok=True)
+        hp.write_text(render_certin_dossier_html(envelope), encoding="utf-8")
+
+    print(json.dumps(envelope, indent=2))
+    return 0
+
+def _cmd_answer_questionnaire(args: argparse.Namespace) -> int:
+    from crs_forge.trust_center.questionnaire_responder import generate_security_questionnaire_response
+
+    questions = json.loads(Path(args.questions_file).read_text(encoding="utf-8")) if args.questions_file else None
+    vault_env = json.loads(Path(args.vault_file).read_text(encoding="utf-8")) if args.vault_file else None
+    cert_env = json.loads(Path(args.certificate_file).read_text(encoding="utf-8")) if args.certificate_file else None
+    dossier_env = json.loads(Path(args.certin_dossier_file).read_text(encoding="utf-8")) if args.certin_dossier_file else None
+
+    envelope = generate_security_questionnaire_response(
+        org_name=args.org_name,
+        project_id=args.project_id,
+        questions=questions,
+        vault_envelope=vault_env,
+        certificate_envelope=cert_env,
+        certin_dossier_envelope=dossier_env,
+        audit_log_path=args.audit_log,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    out_p = Path(args.out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(envelope, indent=2), encoding="utf-8")
+    print(json.dumps(envelope, indent=2))
+    return 0
+
+
+def _cmd_export_audit_room(args: argparse.Namespace) -> int:
+    from crs_forge.trust_center.audit_room import export_auditor_data_room
+
+    vault_env = json.loads(Path(args.vault_file).read_text(encoding="utf-8")) if args.vault_file else None
+    cert_env = json.loads(Path(args.certificate_file).read_text(encoding="utf-8")) if args.certificate_file else None
+    q_env = json.loads(Path(args.questionnaire_file).read_text(encoding="utf-8")) if args.questionnaire_file else None
+    d_env = json.loads(Path(args.certin_dossier_file).read_text(encoding="utf-8")) if args.certin_dossier_file else None
+
+    res = export_auditor_data_room(
+        org_name=args.org_name,
+        project_id=args.project_id,
+        auditor_name=args.auditor_name,
+        out_zip_path=args.out_zip,
+        vault_envelope=vault_env,
+        certificate_envelope=cert_env,
+        questionnaire_envelope=q_env,
+        certin_dossier_envelope=d_env,
+        extra_artifact_paths=args.extra_artifacts,
+        base_dir=args.base_dir,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    print(json.dumps(res, indent=2))
+    return 0
+
+
+def _cmd_verify_audit_room(args: argparse.Namespace) -> int:
+    from crs_forge.trust_center.audit_room import verify_auditor_data_room
+
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    res = verify_auditor_data_room(args.zip_file, trusted_keys)
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_check_trust_sla(args: argparse.Namespace) -> int:
+    from crs_forge.trust_center.sla_monitor import evaluate_trust_sla
+
+    cert_env = json.loads(Path(args.certificate_file).read_text(encoding="utf-8")) if args.certificate_file else None
+    vault_env = json.loads(Path(args.vault_file).read_text(encoding="utf-8")) if args.vault_file else None
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8")) if args.trusted_keys else None
+
+    res = evaluate_trust_sla(
+        project_id=args.project_id,
+        certificate_envelope=cert_env,
+        vault_envelope=vault_env,
+        audit_log_path=args.audit_log,
+        trusted_public_keys=trusted_keys,
+        min_days_remaining=args.min_days_remaining,
+        base_dir=args.base_dir,
+    )
+    print(json.dumps(res, indent=2))
+    return 0 if res["sla_compliant"] else 1
+
+
+def _cmd_dispatch_alert(args: argparse.Namespace) -> int:
+    from crs_forge.automation.alert_dispatcher import (
+        AlertEvent,
+        AlertStateStore,
+        SignedAlertDispatcher,
+    )
+
+    store = AlertStateStore(args.state_file)
+    dispatcher = SignedAlertDispatcher(
+        state_store=store,
+        cooldown_seconds=args.cooldown_seconds,
+    )
+    event = AlertEvent(
+        project_id=args.project_id,
+        code=args.code,
+        severity=args.severity,
+        title=args.title,
+        summary=args.summary,
+        dedup_key=args.dedup_key or "",
+    )
+    res = dispatcher.dispatch(
+        event,
+        webhook_url=args.webhook_url,
+        channel=args.channel,
+        routing_key=args.routing_key or "",
+        hmac_secret=args.hmac_secret,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+        force=args.force,
+        dry_run=args.dry_run,
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if (res.delivered or res.suppressed_by_cooldown) else 1
+
+
+def _cmd_run_trust_scheduler(args: argparse.Namespace) -> int:
+    from crs_forge.automation.alert_dispatcher import AlertStateStore, SignedAlertDispatcher
+    from crs_forge.automation.scheduler import ContinuousTrustScheduler
+
+    cert_env = json.loads(Path(args.certificate_file).read_text(encoding="utf-8")) if args.certificate_file else None
+    vault_env = json.loads(Path(args.vault_file).read_text(encoding="utf-8")) if args.vault_file else None
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8")) if args.trusted_keys else None
+
+    dispatcher = SignedAlertDispatcher(
+        state_store=AlertStateStore(args.state_file),
+        cooldown_seconds=args.cooldown_seconds,
+    )
+    sched = ContinuousTrustScheduler(
+        project_id=args.project_id,
+        certificate_envelope=cert_env,
+        vault_envelope=vault_env,
+        audit_log_path=args.audit_log,
+        trusted_public_keys=trusted_keys,
+        min_days_remaining=args.min_days_remaining,
+        base_dir=args.base_dir,
+        dispatcher=dispatcher,
+        webhook_url=args.webhook_url,
+        channel=args.channel,
+        routing_key=args.routing_key or "",
+        hmac_secret=args.hmac_secret,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+        dry_run=args.dry_run,
+        run_log_path=args.run_log,
+    )
+    rec = sched.run_once()
+    print(json.dumps(rec, indent=2))
+    return 0 if rec["sla_compliant"] else 1
+
+
+def _cmd_sign_checkpoint(args: argparse.Namespace) -> int:
+    import hashlib
+    from crs_forge.crypto.transparency_log import TransparencyLog
+
+    tlog = TransparencyLog(args.log_path)
+    anchored = None
+    if args.artifact_file:
+        art_path = Path(args.artifact_file)
+        digest = hashlib.sha256(art_path.read_bytes()).hexdigest()
+        anchored = tlog.append_artifact(
+            project_id=args.project_id,
+            artifact_type=args.artifact_type,
+            artifact_sha256=digest,
+            artifact_id=args.artifact_id or art_path.name,
+        )
+
+    checkpoint_env = tlog.sign_checkpoint(
+        origin=args.origin,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    bundle = {
+        "checkpoint_envelope": checkpoint_env,
+        "anchored": anchored,
+    }
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+    print(json.dumps(bundle, indent=2))
+    return 0
+
+
+def _cmd_verify_transparency_proof(args: argparse.Namespace) -> int:
+    from crs_forge.crypto.transparency_log import verify_signed_checkpoint_and_proof
+
+    doc = json.loads(Path(args.proof_file).read_text(encoding="utf-8"))
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    cp_env = doc.get("checkpoint_envelope") if "checkpoint_envelope" in doc else doc
+    anchored = doc.get("anchored") or {}
+    inc_proof = anchored.get("inclusion_proof") if isinstance(anchored, dict) else doc.get("inclusion_proof")
+    entry = anchored.get("entry") if isinstance(anchored, dict) else doc.get("entry")
+
+    res = verify_signed_checkpoint_and_proof(
+        checkpoint_envelope=cp_env,
+        trusted_public_keys=trusted_keys,
+        inclusion_proof=inc_proof,
+        entry=entry,
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_publish_check_run(args: argparse.Namespace) -> int:
+    from crs_forge.vcs.pr_bot import AutonomousPrBot, InlineReviewAnnotation
+
+    annotations = []
+    if args.annotations_file:
+        raw_ann = json.loads(Path(args.annotations_file).read_text(encoding="utf-8"))
+        for item in raw_ann:
+            annotations.append(
+                InlineReviewAnnotation(
+                    path=str(item["path"]),
+                    start_line=int(item.get("start_line", 1)),
+                    end_line=int(item.get("end_line", item.get("start_line", 1))),
+                    annotation_level=str(item.get("annotation_level", "failure")),
+                    title=str(item.get("title", "CRS-Forge Finding")),
+                    message=str(item.get("message", "")),
+                    raw_details=str(item.get("raw_details", "")),
+                )
+            )
+
+    bot = AutonomousPrBot(
+        provider=args.provider,
+        api_base_url=args.api_base_url,
+        access_token=args.token,
+        dry_run=args.dry_run,
+    )
+    res = bot.publish_guard_check_run(
+        repository=args.repository,
+        head_sha=args.head_sha,
+        conclusion=args.conclusion,
+        title=args.title,
+        summary=args.summary,
+        annotations=annotations,
+        trust_center_url=args.trust_center_url or "",
+        transparency_checkpoint_id=args.checkpoint_id or "",
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.published else 1
+
+
+def _cmd_open_remediation_pr(args: argparse.Namespace) -> int:
+    from crs_forge.vcs.pr_bot import AutonomousPrBot
+
+    patches = json.loads(Path(args.patches_file).read_text(encoding="utf-8"))
+    bot = AutonomousPrBot(
+        provider=args.provider,
+        api_base_url=args.api_base_url,
+        access_token=args.token,
+        dry_run=args.dry_run,
+    )
+    res = bot.open_signed_remediation_pr(
+        repository=args.repository,
+        base_branch=args.base_branch,
+        head_branch=args.head_branch or "",
+        title=args.title,
+        summary=args.summary,
+        patched_files=patches,
+        tier2_approval_token=args.tier2_token,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+        trust_center_url=args.trust_center_url or "",
+        transparency_checkpoint_id=args.checkpoint_id or "",
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.created else 1
+
+
+def _cmd_mint_tier2_token(args: argparse.Namespace) -> int:
+    from crs_forge.auth.sso_rbac import Tier2ApprovalAuthority, compute_patched_files_digest
+
+    target_digest = ""
+    if args.patches_file:
+        patches = json.loads(Path(args.patches_file).read_text(encoding="utf-8"))
+        target_digest = compute_patched_files_digest(patches)
+
+    auth = Tier2ApprovalAuthority(
+        trusted_public_keys={},
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    minted = auth.mint_tier2_token(
+        project_id=args.project_id,
+        approver_sub=args.approver_sub,
+        approver_email=args.approver_email,
+        approver_role=args.approver_role,
+        action_scope=args.action_scope,
+        target_digest=target_digest,
+        ttl_seconds=args.ttl_seconds,
+        single_use=not args.multi_use,
+    )
+    print(json.dumps(minted, indent=2))
+    return 0
+
+
+def _cmd_verify_tier2_token(args: argparse.Namespace) -> int:
+    from crs_forge.auth.sso_rbac import Tier2ApprovalAuthority, compute_patched_files_digest
+
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    target_digest = ""
+    if args.patches_file:
+        patches = json.loads(Path(args.patches_file).read_text(encoding="utf-8"))
+        target_digest = compute_patched_files_digest(patches)
+
+    auth = Tier2ApprovalAuthority(
+        trusted_public_keys=trusted_keys,
+        replay_db_path=args.replay_db,
+    )
+    outcome = auth.verify_and_consume_tier2_token(
+        token=args.token,
+        expected_project_id=args.project_id,
+        expected_action_scope=args.action_scope,
+        expected_target_digest=target_digest,
+        consume=bool(args.consume),
+    )
+    print(json.dumps(outcome.to_dict(), indent=2))
+    return 0 if outcome.valid else 1
+
+
+def _cmd_evaluate_admission(args: argparse.Namespace) -> int:
+    from crs_forge.admission.gatekeeper import DeploymentAdmissionGatekeeper
+    from crs_forge.auth.sso_rbac import Tier2ApprovalAuthority
+
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    release_att = json.loads(Path(args.attestation_file).read_text(encoding="utf-8"))
+    proof_doc = json.loads(Path(args.proof_file).read_text(encoding="utf-8")) if args.proof_file else {}
+    manifest_doc = json.loads(Path(args.manifest_file).read_text(encoding="utf-8")) if args.manifest_file else None
+
+    cp_env = proof_doc.get("checkpoint_envelope") if "checkpoint_envelope" in proof_doc else proof_doc or None
+    anchored = proof_doc.get("anchored") or {}
+    inc_proof = anchored.get("inclusion_proof") if isinstance(anchored, dict) else proof_doc.get("inclusion_proof")
+    entry = anchored.get("entry") if isinstance(anchored, dict) else proof_doc.get("entry")
+
+    t2_auth = (
+        Tier2ApprovalAuthority(trusted_public_keys=trusted_keys, replay_db_path=args.replay_db)
+        if args.tier2_token
+        else None
+    )
+    gate = DeploymentAdmissionGatekeeper(
+        trusted_public_keys=trusted_keys,
+        require_transparency_proof=not args.skip_transparency,
+        max_critical_cves=args.max_critical_cves,
+        max_high_cves=args.max_high_cves,
+        tier2_authority=t2_auth,
+        decision_log_path=args.decision_log,
+    )
+    decision = gate.evaluate_deployment(
+        project_id=args.project_id,
+        environment=args.environment,
+        workload_name=args.workload_name,
+        artifact_sha256=args.artifact_sha256,
+        release_attestation=release_att,
+        checkpoint_envelope=cp_env,
+        inclusion_proof=inc_proof,
+        transparency_entry=entry,
+        manifest=manifest_doc,
+        critical_cve_count=args.critical_cves,
+        high_cve_count=args.high_cves,
+        tier2_break_glass_token=args.tier2_token or "",
+    )
+    print(json.dumps(decision.to_dict(), indent=2))
+    return 0 if decision.allowed else 1
+
+
+def _cmd_issue_quarantine(args: argparse.Namespace) -> int:
+    from crs_forge.admission.gatekeeper import RuntimeQuarantineEngine
+
+    engine = RuntimeQuarantineEngine(
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    res = engine.evaluate_and_quarantine(
+        project_id=args.project_id,
+        workload_id=args.workload_id,
+        expected_artifact_sha256=args.expected_sha256,
+        observed_artifact_sha256=args.observed_sha256,
+        expected_audit_head_hash=args.expected_audit_head or "",
+        observed_audit_head_hash=args.observed_audit_head or "",
+        unauthorized_capabilities=args.unauthorized_cap or [],
+        unexpected_egress_hosts=args.unexpected_egress or [],
+    )
+    print(json.dumps(res, indent=2))
+    return 1 if res["quarantined"] else 0
+
+
+def _cmd_quorum_cosign(args: argparse.Namespace) -> int:
+    from crs_forge.federation.trust_mesh import MultiPartyQuorumEngine
+
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    engine = MultiPartyQuorumEngine(trusted_public_keys=trusted_keys)
+    prop_path = Path(args.proposal_file)
+
+    if prop_path.is_file():
+        env = json.loads(prop_path.read_text(encoding="utf-8"))
+    else:
+        env = engine.create_proposal(
+            project_id=args.project_id,
+            action_type=args.action_type,
+            target_digest=args.target_digest,
+            required_quorum=args.required_quorum,
+        )
+
+    env = engine.cosign_proposal(
+        envelope=env,
+        approver_sub=args.approver_sub,
+        approver_role=args.approver_role,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    prop_path.parent.mkdir(parents=True, exist_ok=True)
+    prop_path.write_text(json.dumps(env, indent=2), encoding="utf-8")
+
+    ver = engine.verify_quorum(envelope=env)
+    out = {"envelope": env, "verification": ver.to_dict()}
+    print(json.dumps(out, indent=2))
+    return 0 if ver.quorum_met else 2
+
+
+def _cmd_federate_checkpoint(args: argparse.Namespace) -> int:
+    from crs_forge.federation.trust_mesh import FederatedTrustMesh
+
+    mesh = FederatedTrustMesh(args.mesh_state)
+    if args.trusted_keys:
+        trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+        mesh.register_peer(
+            region_id=args.region_id,
+            origin=args.origin,
+            trusted_public_keys=trusted_keys,
+        )
+
+    doc = json.loads(Path(args.checkpoint_file).read_text(encoding="utf-8"))
+    cp_env = doc.get("checkpoint_envelope") if "checkpoint_envelope" in doc else doc
+    res = mesh.ingest_peer_checkpoint(
+        region_id=args.region_id,
+        checkpoint_envelope=cp_env,
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.accepted else 1
+
+
+def _cmd_export_auditor_kit(args: argparse.Namespace) -> int:
+    from crs_forge.governance.command_center import (
+        export_auditor_verification_kit,
+        generate_standalone_verifier_script,
+    )
+
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    quorum_list = []
+    if args.quorum_file:
+        raw_q = json.loads(Path(args.quorum_file).read_text(encoding="utf-8"))
+        quorum_list = raw_q if isinstance(raw_q, list) else [raw_q]
+
+    kit = export_auditor_verification_kit(
+        project_id=args.project_id,
+        trusted_public_keys=trusted_keys,
+        audit_log_path=args.audit_log,
+        transparency_log_path=args.transparency_log,
+        mesh_state_path=args.mesh_state,
+        admission_log_path=args.admission_log,
+        quorum_proposals=quorum_list,
+        origin=args.origin,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    out_p = Path(args.out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(kit, indent=2), encoding="utf-8")
+
+    if args.verifier_script_out:
+        vs_p = Path(args.verifier_script_out)
+        vs_p.parent.mkdir(parents=True, exist_ok=True)
+        vs_p.write_text(generate_standalone_verifier_script(), encoding="utf-8")
+
+    print(json.dumps({"bundle_id": kit["bundle_id"], "bundle_sha256": kit["bundle_sha256"], "out": str(out_p)}, indent=2))
+    return 0
+
+
+def _cmd_verify_auditor_kit(args: argparse.Namespace) -> int:
+    from crs_forge.governance.command_center import verify_offline_auditor_kit
+
+    kit = json.loads(Path(args.kit_file).read_text(encoding="utf-8"))
+    res = verify_offline_auditor_kit(kit)
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_verify_enclave_quote(args: argparse.Namespace) -> int:
+    from crs_forge.enclave.attestation import verify_enclave_quote_envelope
+
+    quote_env = json.loads(Path(args.quote_file).read_text(encoding="utf-8"))
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    expected_pcrs = json.loads(Path(args.expected_pcrs).read_text(encoding="utf-8"))
+
+    res = verify_enclave_quote_envelope(
+        quote_envelope=quote_env,
+        trusted_platform_keys=trusted_keys,
+        expected_pcrs=expected_pcrs,
+        expected_enclave_type=args.enclave_type or "",
+        expected_nonce=args.nonce or "",
+    )
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_diode_export(args: argparse.Namespace) -> int:
+    from crs_forge.enclave.attestation import AirGapDiodeTransferEngine
+
+    engine = AirGapDiodeTransferEngine(args.state_file)
+    capsule = engine.export_diode_capsule(
+        project_id=args.project_id,
+        transparency_log_path=args.log_path,
+        origin=args.origin,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    out_p = Path(args.out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(capsule, indent=2), encoding="utf-8")
+    print(json.dumps({"capsule_id": capsule["capsule"]["capsule_id"], "capsule_seq": capsule["capsule"]["capsule_seq"], "out": str(out_p)}, indent=2))
+    return 0
+
+
+def _cmd_diode_ingest(args: argparse.Namespace) -> int:
+    from crs_forge.enclave.attestation import AirGapDiodeTransferEngine
+
+    capsule_env = json.loads(Path(args.capsule_file).read_text(encoding="utf-8"))
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    engine = AirGapDiodeTransferEngine(args.state_file)
+    res = engine.ingest_diode_capsule(
+        capsule_envelope=capsule_env,
+        trusted_public_keys=trusted_keys,
+    )
+    print(json.dumps(res, indent=2))
+    return 0 if res.get("ingested") else 1
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -2299,6 +2904,377 @@ def build_parser() -> argparse.ArgumentParser:
     p_wt.add_argument("--radar-reports", nargs="*", default=None)
     p_wt.add_argument("--expiry-warning-days", type=int, default=14)
     p_wt.set_defaults(func=_cmd_watchtower_check)
+    
+    # ---- Phase 27: Cryptographic Evidence Vault, CERT-In 6-Hour Dossier & Trust Center ----
+    p_sv = subparsers.add_parser(
+        "seal-evidence-vault",
+        help="Seal audit logs, certificates, SBOMs, and PR attestations into a signed Evidence Vault.",
+    )
+    p_sv.add_argument("--org-name", required=True)
+    p_sv.add_argument("--project-id", required=True)
+    p_sv.add_argument("--artifacts", nargs="+", required=True)
+    p_sv.add_argument("--key-id", required=True)
+    p_sv.add_argument("--private-key", required=True)
+    p_sv.add_argument("--base-dir", default=None)
+    p_sv.add_argument("--out", required=True)
+    p_sv.set_defaults(func=_cmd_seal_evidence_vault)
+
+    p_vv = subparsers.add_parser(
+        "verify-evidence-vault",
+        help="Verify an ECDSA P-256 signed Evidence Vault manifest and all artifact SHA-256 digests.",
+    )
+    p_vv.add_argument("--vault-file", required=True)
+    p_vv.add_argument("--trusted-keys", required=True)
+    p_vv.add_argument("--base-dir", default=None)
+    p_vv.add_argument("--signature-only", action="store_true")
+    p_vv.set_defaults(func=_cmd_verify_evidence_vault)
+
+    p_ci = subparsers.add_parser(
+        "generate-certin-dossier",
+        help="Generate an ECDSA P-256 signed CERT-In 6-Hour & DPDP Incident Disclosure Dossier.",
+    )
+    p_ci.add_argument("--org-name", required=True)
+    p_ci.add_argument("--project-id", required=True)
+    p_ci.add_argument("--title", required=True)
+    p_ci.add_argument("--category", default="VULNERABILITY_EXPLOITATION_ATTEMPT")
+    p_ci.add_argument("--severity", default="HIGH")
+    p_ci.add_argument("--detected-at", required=True)
+    p_ci.add_argument("--contained-at", required=True)
+    p_ci.add_argument("--remediated-at", required=True)
+    p_ci.add_argument("--assets", nargs="+", required=True)
+    p_ci.add_argument("--guard-audit-hash", default=None)
+    p_ci.add_argument("--attestation-id", default=None)
+    p_ci.add_argument("--openvex-status", default="fixed")
+    p_ci.add_argument("--summary", default="")
+    p_ci.add_argument("--key-id", required=True)
+    p_ci.add_argument("--private-key", required=True)
+    p_ci.add_argument("--out", required=True)
+    p_ci.add_argument("--html-out", default=None)
+    p_ci.set_defaults(func=_cmd_generate_certin_dossier)
+
+    # ---- Phase 28: Security Questionnaire Responder, Signed Auditor Data Room & Trust SLA ----
+    p_aq = subparsers.add_parser(
+        "answer-questionnaire",
+        help="Generate an ECDSA P-256 signed security questionnaire pack grounded in cryptographic evidence.",
+    )
+    p_aq.add_argument("--org-name", required=True)
+    p_aq.add_argument("--project-id", required=True)
+    p_aq.add_argument("--questions-file", default=None)
+    p_aq.add_argument("--vault-file", default=None)
+    p_aq.add_argument("--certificate-file", default=None)
+    p_aq.add_argument("--certin-dossier-file", default=None)
+    p_aq.add_argument("--audit-log", default=None)
+    p_aq.add_argument("--key-id", required=True)
+    p_aq.add_argument("--private-key", required=True)
+    p_aq.add_argument("--out", required=True)
+    p_aq.set_defaults(func=_cmd_answer_questionnaire)
+
+    p_er = subparsers.add_parser(
+        "export-audit-room",
+        help="Export a signed, self-verifying Auditor & Buyer Data Room ZIP archive.",
+    )
+    p_er.add_argument("--org-name", required=True)
+    p_er.add_argument("--project-id", required=True)
+    p_er.add_argument("--auditor-name", default="External Compliance Auditor")
+    p_er.add_argument("--vault-file", default=None)
+    p_er.add_argument("--certificate-file", default=None)
+    p_er.add_argument("--questionnaire-file", default=None)
+    p_er.add_argument("--certin-dossier-file", default=None)
+    p_er.add_argument("--extra-artifacts", nargs="*", default=None)
+    p_er.add_argument("--base-dir", default=None)
+    p_er.add_argument("--key-id", required=True)
+    p_er.add_argument("--private-key", required=True)
+    p_er.add_argument("--out-zip", required=True)
+    p_er.set_defaults(func=_cmd_export_audit_room)
+
+    p_vr = subparsers.add_parser(
+        "verify-audit-room",
+        help="Verify an exported Auditor Data Room ZIP archive offline against trusted keys.",
+    )
+    p_vr.add_argument("--zip-file", required=True)
+    p_vr.add_argument("--trusted-keys", required=True)
+    p_vr.set_defaults(func=_cmd_verify_audit_room)
+
+    p_sla = subparsers.add_parser(
+        "check-trust-sla",
+        help="Evaluate continuous compliance SLA, certificate expiry, vault drift, and audit chain integrity.",
+    )
+    p_sla.add_argument("--project-id", required=True)
+    p_sla.add_argument("--certificate-file", default=None)
+    p_sla.add_argument("--vault-file", default=None)
+    p_sla.add_argument("--audit-log", default=None)
+    p_sla.add_argument("--trusted-keys", default=None)
+    p_sla.add_argument("--min-days-remaining", type=int, default=14)
+    p_sla.add_argument("--base-dir", default=None)
+    p_sla.set_defaults(func=_cmd_check_trust_sla)
+
+    # ---- Phase 29: Automated SLA Scheduler & Dual-Signed Outbound Alert Dispatcher ----
+    p_da = subparsers.add_parser(
+        "dispatch-alert",
+        help="Dispatch an HMAC-SHA256 / ECDSA P-256 signed security alert to PagerDuty, Slack, or webhook.",
+    )
+    p_da.add_argument("--project-id", required=True)
+    p_da.add_argument("--code", default="SECURITY_ALERT")
+    p_da.add_argument("--severity", default="HIGH")
+    p_da.add_argument("--title", required=True)
+    p_da.add_argument("--summary", required=True)
+    p_da.add_argument("--dedup-key", default=None)
+    p_da.add_argument("--webhook-url", default="dry-run://local")
+    p_da.add_argument("--channel", default="webhook")
+    p_da.add_argument("--routing-key", default=None)
+    p_da.add_argument("--hmac-secret", default=None)
+    p_da.add_argument("--key-id", default=None)
+    p_da.add_argument("--private-key", default=None)
+    p_da.add_argument("--state-file", default=None)
+    p_da.add_argument("--cooldown-seconds", type=int, default=3600)
+    p_da.add_argument("--force", action="store_true")
+    p_da.add_argument("--dry-run", action="store_true")
+    p_da.set_defaults(func=_cmd_dispatch_alert)
+
+    p_ts = subparsers.add_parser(
+        "run-trust-scheduler",
+        help="Run a Trust SLA evaluation tick and dispatch signed alerts on SLA violations.",
+    )
+    p_ts.add_argument("--project-id", required=True)
+    p_ts.add_argument("--certificate-file", default=None)
+    p_ts.add_argument("--vault-file", default=None)
+    p_ts.add_argument("--audit-log", default=None)
+    p_ts.add_argument("--trusted-keys", default=None)
+    p_ts.add_argument("--min-days-remaining", type=int, default=14)
+    p_ts.add_argument("--base-dir", default=None)
+    p_ts.add_argument("--webhook-url", default="dry-run://local")
+    p_ts.add_argument("--channel", default="webhook")
+    p_ts.add_argument("--routing-key", default=None)
+    p_ts.add_argument("--hmac-secret", default=None)
+    p_ts.add_argument("--key-id", default=None)
+    p_ts.add_argument("--private-key", default=None)
+    p_ts.add_argument("--state-file", default=None)
+    p_ts.add_argument("--run-log", default=None)
+    p_ts.add_argument("--cooldown-seconds", type=int, default=3600)
+    p_ts.add_argument("--dry-run", action="store_true")
+    p_ts.add_argument("--once", action="store_true", default=True)
+    p_ts.set_defaults(func=_cmd_run_trust_scheduler)
+
+    # ---- Phase 30: Cloud KMS/HSM Signer & RFC 6962 Transparency Log Anchoring ----
+    p_sc = subparsers.add_parser(
+        "sign-checkpoint",
+        help="Anchor an optional artifact into the RFC 6962 Transparency Log and sign the Merkle Tree Head.",
+    )
+    p_sc.add_argument("--log-path", required=True)
+    p_sc.add_argument("--project-id", default="default-project")
+    p_sc.add_argument("--artifact-file", default=None)
+    p_sc.add_argument("--artifact-type", default="EVIDENCE_ARTIFACT")
+    p_sc.add_argument("--artifact-id", default=None)
+    p_sc.add_argument("--origin", default="crs-forge.transparency.local")
+    p_sc.add_argument("--key-id", required=True)
+    p_sc.add_argument("--private-key", required=True)
+    p_sc.add_argument("--out", default=None)
+    p_sc.set_defaults(func=_cmd_sign_checkpoint)
+
+    p_vt = subparsers.add_parser(
+        "verify-transparency-proof",
+        help="Verify a Signed Merkle Tree Head checkpoint and RFC 6962 inclusion proof offline.",
+    )
+    p_vt.add_argument("--proof-file", required=True)
+    p_vt.add_argument("--trusted-keys", required=True)
+    p_vt.set_defaults(func=_cmd_verify_transparency_proof)
+
+    # ---- Phase 31: Autonomous GitHub App / GitLab PR Bot & Check-Run Publisher ----
+    p_pcr = subparsers.add_parser(
+        "publish-check-run",
+        help="Publish a live crs-forge/guard-gate Check Run or Commit Status with inline diff annotations.",
+    )
+    p_pcr.add_argument("--provider", default="github")
+    p_pcr.add_argument("--repository", required=True)
+    p_pcr.add_argument("--head-sha", required=True)
+    p_pcr.add_argument("--conclusion", required=True)
+    p_pcr.add_argument("--title", required=True)
+    p_pcr.add_argument("--summary", required=True)
+    p_pcr.add_argument("--annotations-file", default=None)
+    p_pcr.add_argument("--trust-center-url", default=None)
+    p_pcr.add_argument("--checkpoint-id", default=None)
+    p_pcr.add_argument("--api-base-url", default=None)
+    p_pcr.add_argument("--token", default=None)
+    p_pcr.add_argument("--dry-run", action="store_true")
+    p_pcr.set_defaults(func=_cmd_publish_check_run)
+
+    p_opr = subparsers.add_parser(
+        "open-remediation-pr",
+        help="Open an ECDSA P-256 attested remediation PR/MR after verifying Tier-2 human approval.",
+    )
+    p_opr.add_argument("--provider", default="github")
+    p_opr.add_argument("--repository", required=True)
+    p_opr.add_argument("--base-branch", default="main")
+    p_opr.add_argument("--head-branch", default=None)
+    p_opr.add_argument("--title", required=True)
+    p_opr.add_argument("--summary", required=True)
+    p_opr.add_argument("--patches-file", required=True)
+    p_opr.add_argument("--tier2-token", required=True)
+    p_opr.add_argument("--key-id", required=True)
+    p_opr.add_argument("--private-key", required=True)
+    p_opr.add_argument("--trust-center-url", default=None)
+    p_opr.add_argument("--checkpoint-id", default=None)
+    p_opr.add_argument("--api-base-url", default=None)
+    p_opr.add_argument("--token", default=None)
+    p_opr.add_argument("--dry-run", action="store_true")
+    p_opr.set_defaults(func=_cmd_open_remediation_pr)
+
+    # ---- Phase 32: Enterprise OIDC/SSO RBAC & Tier-2 Human Approval Token Authority ----
+    p_mt2 = subparsers.add_parser(
+        "mint-tier2-token",
+        help="Mint an ECDSA P-256 signed, scope-bound Tier-2 Human Approval Token.",
+    )
+    p_mt2.add_argument("--project-id", required=True)
+    p_mt2.add_argument("--approver-sub", required=True)
+    p_mt2.add_argument("--approver-email", required=True)
+    p_mt2.add_argument("--approver-role", default="security_approver")
+    p_mt2.add_argument("--action-scope", default="pr:open")
+    p_mt2.add_argument("--patches-file", default=None)
+    p_mt2.add_argument("--ttl-seconds", type=int, default=900)
+    p_mt2.add_argument("--multi-use", action="store_true")
+    p_mt2.add_argument("--key-id", required=True)
+    p_mt2.add_argument("--private-key", required=True)
+    p_mt2.set_defaults(func=_cmd_mint_tier2_token)
+
+    p_vt2 = subparsers.add_parser(
+        "verify-tier2-token",
+        help="Verify and optionally consume a signed Tier-2 Human Approval Token.",
+    )
+    p_vt2.add_argument("--token", required=True)
+    p_vt2.add_argument("--project-id", required=True)
+    p_vt2.add_argument("--action-scope", default="pr:open")
+    p_vt2.add_argument("--patches-file", default=None)
+    p_vt2.add_argument("--trusted-keys", required=True)
+    p_vt2.add_argument("--replay-db", default=None)
+    p_vt2.add_argument("--consume", action="store_true")
+    p_vt2.set_defaults(func=_cmd_verify_tier2_token)
+
+    # ---- Phase 33: Zero-Trust Deployment Admission Gatekeeper & Runtime Quarantine ----
+    p_ea = subparsers.add_parser(
+        "evaluate-admission",
+        help="Evaluate a deployment against signed provenance, RFC 6962 transparency proof, and posture.",
+    )
+    p_ea.add_argument("--project-id", required=True)
+    p_ea.add_argument("--environment", default="production")
+    p_ea.add_argument("--workload-name", required=True)
+    p_ea.add_argument("--artifact-sha256", required=True)
+    p_ea.add_argument("--attestation-file", required=True)
+    p_ea.add_argument("--proof-file", default=None)
+    p_ea.add_argument("--manifest-file", default=None)
+    p_ea.add_argument("--trusted-keys", required=True)
+    p_ea.add_argument("--critical-cves", type=int, default=0)
+    p_ea.add_argument("--high-cves", type=int, default=0)
+    p_ea.add_argument("--max-critical-cves", type=int, default=0)
+    p_ea.add_argument("--max-high-cves", type=int, default=0)
+    p_ea.add_argument("--tier2-token", default=None)
+    p_ea.add_argument("--replay-db", default=None)
+    p_ea.add_argument("--decision-log", default=None)
+    p_ea.add_argument("--skip-transparency", action="store_true")
+    p_ea.set_defaults(func=_cmd_evaluate_admission)
+
+    p_iq = subparsers.add_parser(
+        "issue-quarantine",
+        help="Evaluate runtime drift telemetry and issue an ECDSA P-256 signed QuarantineOrder.",
+    )
+    p_iq.add_argument("--project-id", required=True)
+    p_iq.add_argument("--workload-id", required=True)
+    p_iq.add_argument("--expected-sha256", required=True)
+    p_iq.add_argument("--observed-sha256", required=True)
+    p_iq.add_argument("--expected-audit-head", default=None)
+    p_iq.add_argument("--observed-audit-head", default=None)
+    p_iq.add_argument("--unauthorized-cap", action="append", default=None)
+    p_iq.add_argument("--unexpected-egress", action="append", default=None)
+    p_iq.add_argument("--key-id", required=True)
+    p_iq.add_argument("--private-key", required=True)
+    p_iq.set_defaults(func=_cmd_issue_quarantine)
+
+    # ---- Phase 34: Cross-Region Federated Trust Mesh & M-of-N Quorum Co-Signing ----
+    p_qc = subparsers.add_parser(
+        "quorum-cosign",
+        help="Create or co-sign an M-of-N threshold governance proposal and verify quorum status.",
+    )
+    p_qc.add_argument("--proposal-file", required=True)
+    p_qc.add_argument("--project-id", default="default-project")
+    p_qc.add_argument("--action-type", default="KEY_ROTATION")
+    p_qc.add_argument("--target-digest", default="")
+    p_qc.add_argument("--required-quorum", type=int, default=2)
+    p_qc.add_argument("--approver-sub", required=True)
+    p_qc.add_argument("--approver-role", default="security_approver")
+    p_qc.add_argument("--key-id", required=True)
+    p_qc.add_argument("--private-key", required=True)
+    p_qc.add_argument("--trusted-keys", required=True)
+    p_qc.set_defaults(func=_cmd_quorum_cosign)
+
+    p_fc = subparsers.add_parser(
+        "federate-checkpoint",
+        help="Ingest and verify a peer region SignedTreeHead checkpoint with split-view equivocation checks.",
+    )
+    p_fc.add_argument("--mesh-state", required=True)
+    p_fc.add_argument("--region-id", required=True)
+    p_fc.add_argument("--origin", default="crs-forge.transparency.local")
+    p_fc.add_argument("--checkpoint-file", required=True)
+    p_fc.add_argument("--trusted-keys", default=None)
+    p_fc.set_defaults(func=_cmd_federate_checkpoint)
+
+    # ---- Phase 35: Unified Enterprise Command Center & Portable Offline Auditor Kit ----
+    p_eak = subparsers.add_parser(
+        "export-auditor-kit",
+        help="Export a portable, self-contained cryptographic verification bundle for external auditors.",
+    )
+    p_eak.add_argument("--project-id", required=True)
+    p_eak.add_argument("--trusted-keys", required=True)
+    p_eak.add_argument("--audit-log", default=None)
+    p_eak.add_argument("--transparency-log", default=None)
+    p_eak.add_argument("--mesh-state", default=None)
+    p_eak.add_argument("--admission-log", default=None)
+    p_eak.add_argument("--quorum-file", default=None)
+    p_eak.add_argument("--origin", default="crs-forge.transparency.local")
+    p_eak.add_argument("--key-id", required=True)
+    p_eak.add_argument("--private-key", required=True)
+    p_eak.add_argument("--out", required=True)
+    p_eak.add_argument("--verifier-script-out", default=None)
+    p_eak.set_defaults(func=_cmd_export_auditor_kit)
+
+    p_vak = subparsers.add_parser(
+        "verify-auditor-kit",
+        help="Independently verify all cryptographic proofs inside an Offline Auditor Verification Kit.",
+    )
+    p_vak.add_argument("--kit-file", required=True)
+    p_vak.set_defaults(func=_cmd_verify_auditor_kit)
+
+    # ---- Phase 36: Hardware Enclave Quote Verification & Air-Gap Data Diode ----
+    p_veq = subparsers.add_parser(
+        "verify-enclave-quote",
+        help="Verify a signed TPM 2.0 / TEE hardware quote and PCR extend measurements.",
+    )
+    p_veq.add_argument("--quote-file", required=True)
+    p_veq.add_argument("--trusted-keys", required=True)
+    p_veq.add_argument("--expected-pcrs", required=True)
+    p_veq.add_argument("--enclave-type", default=None)
+    p_veq.add_argument("--nonce", default=None)
+    p_veq.set_defaults(func=_cmd_verify_enclave_quote)
+
+    p_dex = subparsers.add_parser(
+        "diode-export",
+        help="Export a signed incremental Air-Gap Diode Capsule with RFC 6962 consistency proof.",
+    )
+    p_dex.add_argument("--state-file", required=True)
+    p_dex.add_argument("--log-path", required=True)
+    p_dex.add_argument("--project-id", default="default-project")
+    p_dex.add_argument("--origin", default="crs-forge.diode.local")
+    p_dex.add_argument("--key-id", required=True)
+    p_dex.add_argument("--private-key", required=True)
+    p_dex.add_argument("--out", required=True)
+    p_dex.set_defaults(func=_cmd_diode_export)
+
+    p_din = subparsers.add_parser(
+        "diode-ingest",
+        help="Verify and ingest an inbound Air-Gap Diode Capsule across an air-gap boundary.",
+    )
+    p_din.add_argument("--state-file", required=True)
+    p_din.add_argument("--capsule-file", required=True)
+    p_din.add_argument("--trusted-keys", required=True)
+    p_din.set_defaults(func=_cmd_diode_ingest)
 
     return parser
 

@@ -460,6 +460,294 @@ def _campaign_record_to_dict(record: Any) -> dict[str, Any]:
     }
 
 
+class SealEvidenceVaultRequest(BaseModel):
+    org_name: str
+    project_id: str
+    artifact_paths: list[str]
+    key_id: str
+    private_key_path: str
+    base_dir: Optional[str] = None
+
+
+class VerifyEvidenceVaultRequest(BaseModel):
+    vault_envelope: dict[str, Any]
+    base_dir: Optional[str] = None
+    verify_files_on_disk: bool = True
+
+
+class CertInDossierRequest(BaseModel):
+    org_name: str
+    project_id: str
+    incident_title: str
+    incident_category: str = "VULNERABILITY_EXPLOITATION_ATTEMPT"
+    severity: str = "HIGH"
+    detected_at_utc: str
+    contained_at_utc: str
+    remediated_at_utc: str
+    affected_assets: list[str]
+    guard_audit_head_hash: str = ""
+    remediation_attestation_id: str = ""
+    openvex_status: str = "fixed"
+    summary: str = ""
+    key_id: str
+    private_key_path: str
+
+
+class QuestionnaireAnswerRequest(BaseModel):
+    org_name: str
+    project_id: str
+    questions: Optional[list[dict[str, str]]] = None
+    vault_envelope: Optional[dict[str, Any]] = None
+    certificate_envelope: Optional[dict[str, Any]] = None
+    certin_dossier_envelope: Optional[dict[str, Any]] = None
+    key_id: str
+    private_key_path: str
+
+
+class AuditRoomExportRequest(BaseModel):
+    org_name: str
+    project_id: str
+    auditor_name: str = "External Compliance Auditor"
+    out_zip_path: str
+    vault_envelope: Optional[dict[str, Any]] = None
+    certificate_envelope: Optional[dict[str, Any]] = None
+    questionnaire_envelope: Optional[dict[str, Any]] = None
+    certin_dossier_envelope: Optional[dict[str, Any]] = None
+    extra_artifact_paths: Optional[list[str]] = None
+    base_dir: Optional[str] = None
+    key_id: str
+    private_key_path: str
+
+
+class AuditRoomVerifyRequest(BaseModel):
+    zip_path: str
+
+
+class TrustSlaCheckRequest(BaseModel):
+    project_id: str
+    certificate_envelope: Optional[dict[str, Any]] = None
+    vault_envelope: Optional[dict[str, Any]] = None
+    certin_dossiers: Optional[list[dict[str, Any]]] = None
+    min_days_remaining: int = 14
+    base_dir: Optional[str] = None
+
+
+class DispatchAlertRequest(BaseModel):
+    project_id: str
+    code: str = "SECURITY_ALERT"
+    severity: str = "HIGH"
+    title: str
+    summary: str
+    dedup_key: Optional[str] = None
+    webhook_url: str = "dry-run://local"
+    channel: str = "webhook"
+    routing_key: str = ""
+    hmac_secret: Optional[str] = None
+    key_id: Optional[str] = None
+    private_key_path: Optional[str] = None
+    state_file: Optional[str] = None
+    cooldown_seconds: int = 3600
+    force: bool = False
+    dry_run: bool = False
+
+
+class SchedulerTickRequest(BaseModel):
+    project_id: str
+    certificate_envelope: Optional[dict[str, Any]] = None
+    vault_envelope: Optional[dict[str, Any]] = None
+    certin_dossiers: Optional[list[dict[str, Any]]] = None
+    min_days_remaining: int = 14
+    base_dir: Optional[str] = None
+    webhook_url: str = "dry-run://local"
+    channel: str = "webhook"
+    routing_key: str = ""
+    hmac_secret: Optional[str] = None
+    key_id: Optional[str] = None
+    private_key_path: Optional[str] = None
+    state_file: Optional[str] = None
+    cooldown_seconds: int = 3600
+    dry_run: bool = False
+
+
+class TransparencyAnchorRequest(BaseModel):
+    project_id: str
+    artifact_type: str
+    artifact_sha256: str
+    artifact_id: str = ""
+    metadata: Optional[dict[str, Any]] = None
+    origin: str = "crs-forge.transparency.local"
+    key_id: str
+    private_key_path: str
+
+
+class TransparencyVerifyRequest(BaseModel):
+    checkpoint_envelope: dict[str, Any]
+    inclusion_proof: Optional[dict[str, Any]] = None
+    entry: Optional[dict[str, Any]] = None
+
+
+class PublishCheckRunRequest(BaseModel):
+    provider: str = "github"
+    repository: str
+    head_sha: str
+    conclusion: str
+    title: str
+    summary: str
+    annotations: Optional[list[dict[str, Any]]] = None
+    trust_center_url: str = ""
+    transparency_checkpoint_id: str = ""
+    api_base_url: Optional[str] = None
+    access_token: Optional[str] = None
+    dry_run: bool = False
+
+
+class OpenRemediationPrRequest(BaseModel):
+    provider: str = "github"
+    repository: str
+    base_branch: str = "main"
+    head_branch: str = ""
+    title: str
+    summary: str
+    patched_files: dict[str, str]
+    tier2_approval_token: str
+    key_id: str
+    private_key_path: str
+    trust_center_url: str = ""
+    transparency_checkpoint_id: str = ""
+    api_base_url: Optional[str] = None
+    access_token: Optional[str] = None
+    dry_run: bool = False
+
+
+class OidcIntrospectRequest(BaseModel):
+    id_token: str
+    jwks_public_keys: dict[str, str]
+    expected_issuer: str
+    expected_audience: str
+    group_role_map: Optional[dict[str, str]] = None
+
+
+class MintTier2TokenRequest(BaseModel):
+    project_id: str
+    approver_sub: str
+    approver_email: str
+    approver_role: str = "security_approver"
+    action_scope: str = "pr:open"
+    patched_files: Optional[dict[str, str]] = None
+    ttl_seconds: int = 900
+    single_use: bool = True
+    key_id: str
+    private_key_path: str
+
+
+class VerifyTier2TokenRequest(BaseModel):
+    token: str
+    expected_project_id: str
+    expected_action_scope: str = "pr:open"
+    patched_files: Optional[dict[str, str]] = None
+    consume: bool = True
+
+
+class AdmissionEvaluateRequest(BaseModel):
+    project_id: str
+    environment: str = "production"
+    workload_name: str
+    artifact_sha256: str
+    release_attestation: Optional[dict[str, Any]] = None
+    checkpoint_envelope: Optional[dict[str, Any]] = None
+    inclusion_proof: Optional[dict[str, Any]] = None
+    transparency_entry: Optional[dict[str, Any]] = None
+    manifest: Optional[dict[str, Any]] = None
+    critical_cve_count: int = 0
+    high_cve_count: int = 0
+    max_critical_cves: int = 0
+    max_high_cves: int = 0
+    compliance_sla_compliant: bool = True
+    require_transparency_proof: bool = True
+    tier2_break_glass_token: str = ""
+
+
+class RuntimeQuarantineRequest(BaseModel):
+    project_id: str
+    workload_id: str
+    expected_artifact_sha256: str
+    observed_artifact_sha256: str
+    expected_audit_head_hash: str = ""
+    observed_audit_head_hash: str = ""
+    unauthorized_capabilities: Optional[list[str]] = None
+    unexpected_egress_hosts: Optional[list[str]] = None
+    key_id: str
+    private_key_path: str
+
+
+class QuorumCosignRequest(BaseModel):
+    envelope: Optional[dict[str, Any]] = None
+    project_id: str = "default-project"
+    action_type: str = "KEY_ROTATION"
+    target_digest: str = ""
+    required_quorum: int = 2
+    allowed_key_ids: Optional[list[str]] = None
+    payload: Optional[dict[str, Any]] = None
+    approver_sub: str
+    approver_role: str = "security_approver"
+    key_id: str
+    private_key_path: str
+
+
+class QuorumVerifyRequest(BaseModel):
+    envelope: dict[str, Any]
+    expected_action_type: str = ""
+    expected_target_digest: str = ""
+
+
+class RegisterPeerRequest(BaseModel):
+    region_id: str
+    origin: str
+    trusted_public_keys: dict[str, str]
+    endpoint_url: str = ""
+
+
+class IngestPeerCheckpointRequest(BaseModel):
+    region_id: str
+    checkpoint_envelope: dict[str, Any]
+
+
+class ReplicateQuarantineRequest(BaseModel):
+    source_region_id: str
+    quarantine_envelope: dict[str, Any]
+
+
+class ExportAuditorKitRequest(BaseModel):
+    project_id: str
+    origin: str = "crs-forge.transparency.local"
+    key_id: str
+    private_key_path: str
+    quorum_proposals: Optional[list[dict[str, Any]]] = None
+    include_standalone_verifier: bool = True
+
+
+class VerifyAuditorKitRequest(BaseModel):
+    kit: dict[str, Any]
+
+
+class VerifyEnclaveQuoteRequest(BaseModel):
+    quote_envelope: dict[str, Any]
+    expected_pcrs: dict[str, str]
+    expected_enclave_type: str = ""
+    expected_nonce: str = ""
+
+
+class DiodeExportRequest(BaseModel):
+    project_id: str
+    origin: str = "crs-forge.diode.local"
+    key_id: str
+    private_key_path: str
+
+
+class DiodeIngestRequest(BaseModel):
+    capsule_envelope: dict[str, Any]
+
+
 def create_app(
     audit_log_path: Optional[str | Path] = None,
     operational_log_path: Optional[str | Path] = None,
@@ -1996,6 +2284,707 @@ def create_app(
             radar_reports=payload.radar_reports,
             expiry_warning_days=payload.expiry_warning_days,
         )
+    
+    @application.post("/api/v1/trust-center/evidence-vault/seal")
+    def seal_evidence_vault_endpoint(payload: SealEvidenceVaultRequest) -> dict[str, Any]:
+        from crs_forge.trust_center.evidence_vault import seal_evidence_vault
+
+        return seal_evidence_vault(
+            org_name=payload.org_name,
+            project_id=payload.project_id,
+            artifact_paths=payload.artifact_paths,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+            base_dir=payload.base_dir,
+        )
+
+    @application.post("/api/v1/trust-center/evidence-vault/verify")
+    def verify_evidence_vault_endpoint(payload: VerifyEvidenceVaultRequest) -> dict[str, Any]:
+        from crs_forge.trust_center.evidence_vault import verify_evidence_vault
+
+        res = verify_evidence_vault(
+            payload.vault_envelope,
+            trusted_public_keys or {},
+            base_dir=payload.base_dir,
+            verify_files_on_disk=payload.verify_files_on_disk,
+        )
+        return res.to_dict()
+
+    @application.post("/api/v1/trust-center/cert-in-dossier")
+    def generate_certin_dossier_endpoint(payload: CertInDossierRequest) -> dict[str, Any]:
+        from crs_forge.trust_center.cert_in_dossier import generate_certin_incident_dossier
+
+        return generate_certin_incident_dossier(
+            org_name=payload.org_name,
+            project_id=payload.project_id,
+            incident_title=payload.incident_title,
+            incident_category=payload.incident_category,
+            severity=payload.severity,
+            detected_at_utc=payload.detected_at_utc,
+            contained_at_utc=payload.contained_at_utc,
+            remediated_at_utc=payload.remediated_at_utc,
+            affected_assets=payload.affected_assets,
+            guard_audit_head_hash=payload.guard_audit_head_hash,
+            remediation_attestation_id=payload.remediation_attestation_id,
+            openvex_status=payload.openvex_status,
+            summary=payload.summary,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+
+    @application.get("/api/v1/trust-center/{project_id}.html")
+    def get_trust_center_html_endpoint(project_id: str) -> Any:
+        from fastapi.responses import HTMLResponse
+        from crs_forge.trust_center.portal import (
+            build_trust_center_snapshot,
+            render_trust_center_html,
+        )
+
+        cert_dir = (
+            Path(audit_log_path).parent / "issued_certificates"
+            if audit_log_path
+            else Path("logs/issued_certificates")
+        )
+        snap = build_trust_center_snapshot(
+            project_id=project_id,
+            certificates_dir=cert_dir,
+            audit_log_path=audit_log_path,
+            trusted_public_keys=trusted_public_keys,
+        )
+        return HTMLResponse(content=render_trust_center_html(snap))
+
+    @application.get("/api/v1/trust-center/{project_id}")
+    def get_trust_center_snapshot_endpoint(project_id: str) -> dict[str, Any]:
+        from crs_forge.trust_center.portal import build_trust_center_snapshot
+
+        cert_dir = (
+            Path(audit_log_path).parent / "issued_certificates"
+            if audit_log_path
+            else Path("logs/issued_certificates")
+        )
+        return build_trust_center_snapshot(
+            project_id=project_id,
+            certificates_dir=cert_dir,
+            audit_log_path=audit_log_path,
+            trusted_public_keys=trusted_public_keys,
+        )
+
+    @application.post("/api/v1/trust-center/questionnaire/answer")
+    def answer_questionnaire_endpoint(payload: QuestionnaireAnswerRequest) -> dict[str, Any]:
+        from crs_forge.trust_center.questionnaire_responder import generate_security_questionnaire_response
+
+        return generate_security_questionnaire_response(
+            org_name=payload.org_name,
+            project_id=payload.project_id,
+            questions=payload.questions,
+            vault_envelope=payload.vault_envelope,
+            certificate_envelope=payload.certificate_envelope,
+            certin_dossier_envelope=payload.certin_dossier_envelope,
+            audit_log_path=audit_log_path,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+
+    @application.post("/api/v1/trust-center/audit-room/export")
+    def export_audit_room_endpoint(payload: AuditRoomExportRequest) -> dict[str, Any]:
+        from crs_forge.trust_center.audit_room import export_auditor_data_room
+
+        return export_auditor_data_room(
+            org_name=payload.org_name,
+            project_id=payload.project_id,
+            auditor_name=payload.auditor_name,
+            out_zip_path=payload.out_zip_path,
+            vault_envelope=payload.vault_envelope,
+            certificate_envelope=payload.certificate_envelope,
+            questionnaire_envelope=payload.questionnaire_envelope,
+            certin_dossier_envelope=payload.certin_dossier_envelope,
+            extra_artifact_paths=payload.extra_artifact_paths,
+            base_dir=payload.base_dir,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+
+    @application.post("/api/v1/trust-center/audit-room/verify")
+    def verify_audit_room_endpoint(payload: AuditRoomVerifyRequest) -> dict[str, Any]:
+        from crs_forge.trust_center.audit_room import verify_auditor_data_room
+
+        res = verify_auditor_data_room(payload.zip_path, trusted_public_keys or {})
+        return res.to_dict()
+
+    @application.post("/api/v1/trust-center/sla/check")
+    def check_trust_sla_endpoint(payload: TrustSlaCheckRequest) -> dict[str, Any]:
+        from crs_forge.trust_center.sla_monitor import evaluate_trust_sla
+
+        return evaluate_trust_sla(
+            project_id=payload.project_id,
+            certificate_envelope=payload.certificate_envelope,
+            vault_envelope=payload.vault_envelope,
+            audit_log_path=audit_log_path,
+            certin_dossiers=payload.certin_dossiers,
+            trusted_public_keys=trusted_public_keys,
+            min_days_remaining=payload.min_days_remaining,
+            base_dir=payload.base_dir,
+        )
+
+    @application.post("/api/v1/automation/alerts/dispatch")
+    def dispatch_alert_endpoint(payload: DispatchAlertRequest) -> dict[str, Any]:
+        from crs_forge.automation.alert_dispatcher import (
+            AlertEvent,
+            AlertStateStore,
+            SignedAlertDispatcher,
+        )
+
+        dispatcher = SignedAlertDispatcher(
+            state_store=AlertStateStore(payload.state_file),
+            cooldown_seconds=payload.cooldown_seconds,
+        )
+        event = AlertEvent(
+            project_id=payload.project_id,
+            code=payload.code,
+            severity=payload.severity,
+            title=payload.title,
+            summary=payload.summary,
+            dedup_key=payload.dedup_key or "",
+        )
+        res = dispatcher.dispatch(
+            event,
+            webhook_url=payload.webhook_url,
+            channel=payload.channel,
+            routing_key=payload.routing_key,
+            hmac_secret=payload.hmac_secret,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+            force=payload.force,
+            dry_run=payload.dry_run,
+        )
+        return res.to_dict()
+
+    @application.post("/api/v1/automation/scheduler/tick")
+    def scheduler_tick_endpoint(payload: SchedulerTickRequest) -> dict[str, Any]:
+        from crs_forge.automation.alert_dispatcher import AlertStateStore, SignedAlertDispatcher
+        from crs_forge.automation.scheduler import ContinuousTrustScheduler
+
+        run_log = (
+            Path(audit_log_path).parent / "scheduler_runs.jsonl"
+            if audit_log_path
+            else Path("logs/scheduler_runs.jsonl")
+        )
+        dispatcher = SignedAlertDispatcher(
+            state_store=AlertStateStore(payload.state_file),
+            cooldown_seconds=payload.cooldown_seconds,
+        )
+        sched = ContinuousTrustScheduler(
+            project_id=payload.project_id,
+            certificate_envelope=payload.certificate_envelope,
+            vault_envelope=payload.vault_envelope,
+            audit_log_path=audit_log_path,
+            certin_dossiers=payload.certin_dossiers,
+            trusted_public_keys=trusted_public_keys,
+            min_days_remaining=payload.min_days_remaining,
+            base_dir=payload.base_dir,
+            dispatcher=dispatcher,
+            webhook_url=payload.webhook_url,
+            channel=payload.channel,
+            routing_key=payload.routing_key,
+            hmac_secret=payload.hmac_secret,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+            dry_run=payload.dry_run,
+            run_log_path=run_log,
+        )
+        return sched.run_once()
+
+    @application.get("/api/v1/automation/scheduler/history")
+    def scheduler_history_endpoint(limit: int = 25) -> dict[str, Any]:
+        from crs_forge.automation.scheduler import read_scheduler_history
+
+        run_log = (
+            Path(audit_log_path).parent / "scheduler_runs.jsonl"
+            if audit_log_path
+            else Path("logs/scheduler_runs.jsonl")
+        )
+        runs = read_scheduler_history(run_log, limit=limit)
+        return {"count": len(runs), "runs": runs}
+
+    @application.post("/api/v1/transparency/anchor")
+    def transparency_anchor_endpoint(payload: TransparencyAnchorRequest) -> dict[str, Any]:
+        from crs_forge.crypto.transparency_log import TransparencyLog
+
+        tlog_path = (
+            Path(audit_log_path).parent / "transparency_log.jsonl"
+            if audit_log_path
+            else Path("logs/transparency_log.jsonl")
+        )
+        tlog = TransparencyLog(tlog_path)
+        anchored = tlog.append_artifact(
+            project_id=payload.project_id,
+            artifact_type=payload.artifact_type,
+            artifact_sha256=payload.artifact_sha256,
+            artifact_id=payload.artifact_id,
+            metadata=payload.metadata,
+        )
+        checkpoint_env = tlog.sign_checkpoint(
+            origin=payload.origin,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+        return {
+            "checkpoint_envelope": checkpoint_env,
+            "anchored": anchored,
+        }
+
+    @application.post("/api/v1/transparency/verify")
+    def transparency_verify_endpoint(payload: TransparencyVerifyRequest) -> dict[str, Any]:
+        from crs_forge.crypto.transparency_log import verify_signed_checkpoint_and_proof
+
+        res = verify_signed_checkpoint_and_proof(
+            checkpoint_envelope=payload.checkpoint_envelope,
+            trusted_public_keys=trusted_public_keys or {},
+            inclusion_proof=payload.inclusion_proof,
+            entry=payload.entry,
+        )
+        return res.to_dict()
+
+    @application.get("/api/v1/transparency/tree-head")
+    def transparency_tree_head_endpoint() -> dict[str, Any]:
+        from crs_forge.crypto.transparency_log import TransparencyLog
+
+        tlog_path = (
+            Path(audit_log_path).parent / "transparency_log.jsonl"
+            if audit_log_path
+            else Path("logs/transparency_log.jsonl")
+        )
+        return TransparencyLog(tlog_path).get_tree_head()
+
+    @application.post("/api/v1/vcs/check-runs/publish")
+    def publish_check_run_endpoint(payload: PublishCheckRunRequest) -> dict[str, Any]:
+        from crs_forge.vcs.pr_bot import AutonomousPrBot, InlineReviewAnnotation
+
+        ann_objs = [
+            InlineReviewAnnotation(
+                path=str(a["path"]),
+                start_line=int(a.get("start_line", 1)),
+                end_line=int(a.get("end_line", a.get("start_line", 1))),
+                annotation_level=str(a.get("annotation_level", "failure")),
+                title=str(a.get("title", "CRS-Forge Finding")),
+                message=str(a.get("message", "")),
+                raw_details=str(a.get("raw_details", "")),
+            )
+            for a in (payload.annotations or [])
+        ]
+        bot = AutonomousPrBot(
+            provider=payload.provider,
+            api_base_url=payload.api_base_url,
+            access_token=payload.access_token,
+            dry_run=payload.dry_run,
+        )
+        res = bot.publish_guard_check_run(
+            repository=payload.repository,
+            head_sha=payload.head_sha,
+            conclusion=payload.conclusion,
+            title=payload.title,
+            summary=payload.summary,
+            annotations=ann_objs,
+            trust_center_url=payload.trust_center_url,
+            transparency_checkpoint_id=payload.transparency_checkpoint_id,
+        )
+        return res.to_dict()
+
+    @application.post("/api/v1/vcs/remediation-prs/open")
+    def open_remediation_pr_endpoint(payload: OpenRemediationPrRequest) -> dict[str, Any]:
+        from crs_forge.vcs.pr_bot import AutonomousPrBot
+
+        bot = AutonomousPrBot(
+            provider=payload.provider,
+            api_base_url=payload.api_base_url,
+            access_token=payload.access_token,
+            dry_run=payload.dry_run,
+        )
+        res = bot.open_signed_remediation_pr(
+            repository=payload.repository,
+            base_branch=payload.base_branch,
+            head_branch=payload.head_branch,
+            title=payload.title,
+            summary=payload.summary,
+            patched_files=payload.patched_files,
+            tier2_approval_token=payload.tier2_approval_token,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+            trust_center_url=payload.trust_center_url,
+            transparency_checkpoint_id=payload.transparency_checkpoint_id,
+        )
+        return res.to_dict()
+
+    @application.post("/api/v1/auth/oidc/introspect")
+    def oidc_introspect_endpoint(payload: OidcIntrospectRequest) -> dict[str, Any]:
+        from crs_forge.auth.sso_rbac import verify_oidc_id_token
+
+        principal = verify_oidc_id_token(
+            id_token=payload.id_token,
+            jwks_public_keys=payload.jwks_public_keys,
+            expected_issuer=payload.expected_issuer,
+            expected_audience=payload.expected_audience,
+            group_role_map=payload.group_role_map,
+        )
+        return principal.to_dict()
+
+    @application.post("/api/v1/auth/tier2/mint")
+    def mint_tier2_token_endpoint(payload: MintTier2TokenRequest) -> dict[str, Any]:
+        from fastapi import HTTPException
+        from crs_forge.auth.sso_rbac import Tier2ApprovalAuthority, compute_patched_files_digest
+
+        target_digest = compute_patched_files_digest(payload.patched_files) if payload.patched_files else ""
+        auth = Tier2ApprovalAuthority(
+            trusted_public_keys=trusted_public_keys or {},
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+        try:
+            return auth.mint_tier2_token(
+                project_id=payload.project_id,
+                approver_sub=payload.approver_sub,
+                approver_email=payload.approver_email,
+                approver_role=payload.approver_role,
+                action_scope=payload.action_scope,
+                target_digest=target_digest,
+                ttl_seconds=payload.ttl_seconds,
+                single_use=payload.single_use,
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+
+    @application.post("/api/v1/auth/tier2/verify")
+    def verify_tier2_token_endpoint(payload: VerifyTier2TokenRequest) -> dict[str, Any]:
+        from crs_forge.auth.sso_rbac import Tier2ApprovalAuthority, compute_patched_files_digest
+
+        replay_db = (
+            Path(audit_log_path).parent / "tier2_replay.sqlite3"
+            if audit_log_path
+            else Path("logs/tier2_replay.sqlite3")
+        )
+        target_digest = compute_patched_files_digest(payload.patched_files) if payload.patched_files else ""
+        auth = Tier2ApprovalAuthority(
+            trusted_public_keys=trusted_public_keys or {},
+            replay_db_path=replay_db,
+        )
+        outcome = auth.verify_and_consume_tier2_token(
+            token=payload.token,
+            expected_project_id=payload.expected_project_id,
+            expected_action_scope=payload.expected_action_scope,
+            expected_target_digest=target_digest,
+            consume=payload.consume,
+        )
+        return outcome.to_dict()
+
+    @application.post("/api/v1/admission/evaluate")
+    def admission_evaluate_endpoint(payload: AdmissionEvaluateRequest) -> dict[str, Any]:
+        from crs_forge.admission.gatekeeper import DeploymentAdmissionGatekeeper
+        from crs_forge.auth.sso_rbac import Tier2ApprovalAuthority
+
+        decision_log = (
+            Path(audit_log_path).parent / "admission_decisions.jsonl"
+            if audit_log_path
+            else Path("logs/admission_decisions.jsonl")
+        )
+        replay_db = (
+            Path(audit_log_path).parent / "tier2_replay.sqlite3"
+            if audit_log_path
+            else Path("logs/tier2_replay.sqlite3")
+        )
+        t2_auth = Tier2ApprovalAuthority(
+            trusted_public_keys=trusted_public_keys or {},
+            replay_db_path=replay_db,
+        )
+        gate = DeploymentAdmissionGatekeeper(
+            trusted_public_keys=trusted_public_keys or {},
+            require_transparency_proof=payload.require_transparency_proof,
+            max_critical_cves=payload.max_critical_cves,
+            max_high_cves=payload.max_high_cves,
+            tier2_authority=t2_auth,
+            decision_log_path=decision_log,
+        )
+        decision = gate.evaluate_deployment(
+            project_id=payload.project_id,
+            environment=payload.environment,
+            workload_name=payload.workload_name,
+            artifact_sha256=payload.artifact_sha256,
+            release_attestation=payload.release_attestation,
+            checkpoint_envelope=payload.checkpoint_envelope,
+            inclusion_proof=payload.inclusion_proof,
+            transparency_entry=payload.transparency_entry,
+            manifest=payload.manifest,
+            critical_cve_count=payload.critical_cve_count,
+            high_cve_count=payload.high_cve_count,
+            compliance_sla_compliant=payload.compliance_sla_compliant,
+            tier2_break_glass_token=payload.tier2_break_glass_token,
+        )
+        return decision.to_dict()
+
+    @application.post("/api/v1/admission/kubernetes-webhook")
+    def kubernetes_admission_webhook_endpoint(review: dict[str, Any]) -> dict[str, Any]:
+        from crs_forge.admission.gatekeeper import DeploymentAdmissionGatekeeper
+
+        req_obj = review.get("request") if isinstance(review.get("request"), dict) else {}
+        uid = str(req_obj.get("uid", ""))
+        k8s_obj = req_obj.get("object") if isinstance(req_obj.get("object"), dict) else {}
+        metadata = k8s_obj.get("metadata") if isinstance(k8s_obj.get("metadata"), dict) else {}
+        annotations = metadata.get("annotations") if isinstance(metadata.get("annotations"), dict) else {}
+
+        project_id = str(annotations.get("crs-forge.io/project-id", metadata.get("namespace", "default")))
+        workload_name = str(metadata.get("name", "k8s-workload"))
+        artifact_sha256 = str(annotations.get("crs-forge.io/artifact-sha256", ""))
+        raw_att = annotations.get("crs-forge.io/release-attestation")
+        release_att = json.loads(raw_att) if isinstance(raw_att, str) and raw_att.strip() else None
+
+        decision_log = (
+            Path(audit_log_path).parent / "admission_decisions.jsonl"
+            if audit_log_path
+            else Path("logs/admission_decisions.jsonl")
+        )
+        gate = DeploymentAdmissionGatekeeper(
+            trusted_public_keys=trusted_public_keys or {},
+            require_transparency_proof=False,
+            decision_log_path=decision_log,
+        )
+        decision = gate.evaluate_deployment(
+            project_id=project_id,
+            environment="production",
+            workload_name=workload_name,
+            artifact_sha256=artifact_sha256,
+            release_attestation=release_att,
+            manifest=k8s_obj,
+        )
+        return decision.to_kubernetes_admission_review(uid=uid)
+
+    @application.post("/api/v1/admission/quarantine")
+    def runtime_quarantine_endpoint(payload: RuntimeQuarantineRequest) -> dict[str, Any]:
+        from crs_forge.admission.gatekeeper import RuntimeQuarantineEngine
+
+        engine = RuntimeQuarantineEngine(
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+        return engine.evaluate_and_quarantine(
+            project_id=payload.project_id,
+            workload_id=payload.workload_id,
+            expected_artifact_sha256=payload.expected_artifact_sha256,
+            observed_artifact_sha256=payload.observed_artifact_sha256,
+            expected_audit_head_hash=payload.expected_audit_head_hash,
+            observed_audit_head_hash=payload.observed_audit_head_hash,
+            unauthorized_capabilities=payload.unauthorized_capabilities,
+            unexpected_egress_hosts=payload.unexpected_egress_hosts,
+        )
+
+    @application.get("/api/v1/admission/decisions")
+    def admission_decisions_endpoint(limit: int = 25) -> dict[str, Any]:
+        from crs_forge.admission.gatekeeper import read_admission_decisions
+
+        decision_log = (
+            Path(audit_log_path).parent / "admission_decisions.jsonl"
+            if audit_log_path
+            else Path("logs/admission_decisions.jsonl")
+        )
+        items = read_admission_decisions(decision_log, limit=limit)
+        return {"count": len(items), "decisions": items}
+
+    @application.post("/api/v1/federation/quorum/cosign")
+    def federation_quorum_cosign_endpoint(payload: QuorumCosignRequest) -> dict[str, Any]:
+        from fastapi import HTTPException
+        from crs_forge.federation.trust_mesh import MultiPartyQuorumEngine
+
+        engine = MultiPartyQuorumEngine(trusted_public_keys=trusted_public_keys or {})
+        try:
+            env = payload.envelope or engine.create_proposal(
+                project_id=payload.project_id,
+                action_type=payload.action_type,
+                target_digest=payload.target_digest,
+                required_quorum=payload.required_quorum,
+                allowed_key_ids=payload.allowed_key_ids,
+                payload=payload.payload,
+            )
+            updated = engine.cosign_proposal(
+                envelope=env,
+                approver_sub=payload.approver_sub,
+                approver_role=payload.approver_role,
+                key_id=payload.key_id,
+                private_key_path=payload.private_key_path,
+            )
+        except (PermissionError, ValueError) as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+
+        ver = engine.verify_quorum(envelope=updated)
+        return {"envelope": updated, "verification": ver.to_dict()}
+
+    @application.post("/api/v1/federation/quorum/verify")
+    def federation_quorum_verify_endpoint(payload: QuorumVerifyRequest) -> dict[str, Any]:
+        from crs_forge.federation.trust_mesh import MultiPartyQuorumEngine
+
+        engine = MultiPartyQuorumEngine(trusted_public_keys=trusted_public_keys or {})
+        ver = engine.verify_quorum(
+            envelope=payload.envelope,
+            expected_action_type=payload.expected_action_type,
+            expected_target_digest=payload.expected_target_digest,
+        )
+        return ver.to_dict()
+
+    @application.post("/api/v1/federation/peers/register")
+    def federation_register_peer_endpoint(payload: RegisterPeerRequest) -> dict[str, Any]:
+        from crs_forge.federation.trust_mesh import FederatedTrustMesh
+
+        mesh_path = (
+            Path(audit_log_path).parent / "federated_mesh_state.json"
+            if audit_log_path
+            else Path("logs/federated_mesh_state.json")
+        )
+        mesh = FederatedTrustMesh(mesh_path)
+        return mesh.register_peer(
+            region_id=payload.region_id,
+            origin=payload.origin,
+            trusted_public_keys=payload.trusted_public_keys,
+            endpoint_url=payload.endpoint_url,
+        )
+
+    @application.post("/api/v1/federation/checkpoints/ingest")
+    def federation_ingest_checkpoint_endpoint(payload: IngestPeerCheckpointRequest) -> dict[str, Any]:
+        from crs_forge.federation.trust_mesh import FederatedTrustMesh
+
+        mesh_path = (
+            Path(audit_log_path).parent / "federated_mesh_state.json"
+            if audit_log_path
+            else Path("logs/federated_mesh_state.json")
+        )
+        mesh = FederatedTrustMesh(mesh_path)
+        res = mesh.ingest_peer_checkpoint(
+            region_id=payload.region_id,
+            checkpoint_envelope=payload.checkpoint_envelope,
+        )
+        return res.to_dict()
+
+    @application.post("/api/v1/federation/quarantine/replicate")
+    def federation_replicate_quarantine_endpoint(payload: ReplicateQuarantineRequest) -> dict[str, Any]:
+        from crs_forge.federation.trust_mesh import FederatedTrustMesh
+
+        mesh_path = (
+            Path(audit_log_path).parent / "federated_mesh_state.json"
+            if audit_log_path
+            else Path("logs/federated_mesh_state.json")
+        )
+        mesh = FederatedTrustMesh(mesh_path)
+        return mesh.replicate_quarantine_order(
+            source_region_id=payload.source_region_id,
+            quarantine_envelope=payload.quarantine_envelope,
+        )
+
+    @application.get("/api/v1/federation/status")
+    def federation_status_endpoint() -> dict[str, Any]:
+        from crs_forge.federation.trust_mesh import FederatedTrustMesh
+
+        mesh_path = (
+            Path(audit_log_path).parent / "federated_mesh_state.json"
+            if audit_log_path
+            else Path("logs/federated_mesh_state.json")
+        )
+        return FederatedTrustMesh(mesh_path).get_mesh_status()
+
+    @application.get("/api/v1/command-center/summary")
+    def command_center_summary_endpoint(project_id: str = "default-project") -> dict[str, Any]:
+        from crs_forge.governance.command_center import aggregate_command_center_posture
+
+        return aggregate_command_center_posture(
+            project_id=project_id,
+            audit_log_path=audit_log_path,
+            trusted_public_keys=trusted_public_keys or {},
+        )
+
+    @application.get("/api/v1/command-center")
+    def command_center_html_endpoint(project_id: str = "default-project"):
+        from fastapi.responses import HTMLResponse
+        from crs_forge.governance.command_center import (
+            aggregate_command_center_posture,
+            render_command_center_html,
+        )
+
+        summary = aggregate_command_center_posture(
+            project_id=project_id,
+            audit_log_path=audit_log_path,
+            trusted_public_keys=trusted_public_keys or {},
+        )
+        return HTMLResponse(content=render_command_center_html(summary))
+
+    @application.post("/api/v1/command-center/auditor-kit/export")
+    def command_center_export_kit_endpoint(payload: ExportAuditorKitRequest) -> dict[str, Any]:
+        from crs_forge.governance.command_center import (
+            export_auditor_verification_kit,
+            generate_standalone_verifier_script,
+        )
+
+        kit = export_auditor_verification_kit(
+            project_id=payload.project_id,
+            trusted_public_keys=trusted_public_keys or {},
+            audit_log_path=audit_log_path,
+            quorum_proposals=payload.quorum_proposals,
+            origin=payload.origin,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+        out: dict[str, Any] = {"kit": kit}
+        if payload.include_standalone_verifier:
+            out["standalone_verifier_py"] = generate_standalone_verifier_script()
+        return out
+
+    @application.post("/api/v1/command-center/auditor-kit/verify")
+    def command_center_verify_kit_endpoint(payload: VerifyAuditorKitRequest) -> dict[str, Any]:
+        from crs_forge.governance.command_center import verify_offline_auditor_kit
+
+        return verify_offline_auditor_kit(payload.kit).to_dict()
+
+    @application.post("/api/v1/enclave/verify-quote")
+    def verify_enclave_quote_endpoint(payload: VerifyEnclaveQuoteRequest) -> dict[str, Any]:
+        from crs_forge.enclave.attestation import verify_enclave_quote_envelope
+
+        res = verify_enclave_quote_envelope(
+            quote_envelope=payload.quote_envelope,
+            trusted_platform_keys=trusted_public_keys or {},
+            expected_pcrs=payload.expected_pcrs,
+            expected_enclave_type=payload.expected_enclave_type,
+            expected_nonce=payload.expected_nonce,
+        )
+        return res.to_dict()
+
+    @application.post("/api/v1/diode/export")
+    def diode_export_endpoint(payload: DiodeExportRequest) -> dict[str, Any]:
+        from crs_forge.enclave.attestation import AirGapDiodeTransferEngine
+
+        base_dir = Path(audit_log_path).parent if audit_log_path else Path("logs")
+        engine = AirGapDiodeTransferEngine(base_dir / "diode_state.json")
+        return engine.export_diode_capsule(
+            project_id=payload.project_id,
+            transparency_log_path=base_dir / "transparency_log.jsonl",
+            origin=payload.origin,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+
+    @application.post("/api/v1/diode/ingest")
+    def diode_ingest_endpoint(payload: DiodeIngestRequest) -> dict[str, Any]:
+        from crs_forge.enclave.attestation import AirGapDiodeTransferEngine
+
+        base_dir = Path(audit_log_path).parent if audit_log_path else Path("logs")
+        engine = AirGapDiodeTransferEngine(base_dir / "diode_ingest_state.json")
+        return engine.ingest_diode_capsule(
+            capsule_envelope=payload.capsule_envelope,
+            trusted_public_keys=trusted_public_keys or {},
+        )
+
+    @application.get("/api/v1/diode/status")
+    def diode_status_endpoint() -> dict[str, Any]:
+        from crs_forge.enclave.attestation import AirGapDiodeTransferEngine
+
+        base_dir = Path(audit_log_path).parent if audit_log_path else Path("logs")
+        return {
+            "exporter": AirGapDiodeTransferEngine(base_dir / "diode_state.json").get_status(),
+            "ingestor": AirGapDiodeTransferEngine(base_dir / "diode_ingest_state.json").get_status(),
+        }
 
     return application
 
