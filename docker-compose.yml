@@ -1,38 +1,36 @@
 services:
-  crs-forge-api:
+  crs-forge:
     build:
       context: .
       dockerfile: Dockerfile
-    image: crs-forge:1.0.0
-    pull_policy: never
-    container_name: crs-forge-api
+    image: crs-forge:v1.0.0
+    container_name: crs-forge-control-plane
+    restart: unless-stopped
     user: "10001:10001"
-    read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=64m
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    pids_limit: 256
-    mem_limit: 1g
-    cpus: "2.0"
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      CRS_GUARD_LIB_PATH: /app/cpp/build/libcrs_guard_ffi.so
-      CRS_AUDIT_LOG_PATH: /app/logs/guard_audit.jsonl
-      CRS_OPERATIONAL_LOG_PATH: /app/logs/guard_ops.jsonl
-      CRS_CAMPAIGN_DB_PATH: /app/logs/campaigns.sqlite3
-      CRS_TRUSTED_KEYS_PATH: /app/config/trusted_keys.json
+      PORT: "8000"
+      CRS_FORGE_DATA_DIR: "/var/lib/crs-forge"
+      CRS_RATE_LIMIT_ENABLED: "1"
+      CRS_RATE_LIMIT_MAX_REQUESTS: "240"
+      CRS_RATE_LIMIT_WINDOW_SECONDS: "60"
+      CRS_API_KEY: "${CRS_API_KEY:-}"
     volumes:
+      - crs_forge_data:/var/lib/crs-forge
       - ./config:/app/config:ro
-      - ./logs:/app/logs:rw
-      - ./workspace:/app/workspace:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=64M,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
-      interval: 30s
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health/ready"]
+      interval: 20s
       timeout: 5s
       retries: 3
-      start_period: 10s
-    restart: unless-stopped
+
+volumes:
+  crs_forge_data:

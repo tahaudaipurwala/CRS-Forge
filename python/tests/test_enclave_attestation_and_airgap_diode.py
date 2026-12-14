@@ -243,7 +243,7 @@ def test_phase36_hardware_enclave_quotes_and_airgap_diode_transfer(
             json={"capsule_envelope": cap_payload},
         )
         assert in_res.status_code == 200
-        assert in_res.json()["ingested"] is True
+        assert in_res.json()["ingested"] is True, in_res.json()
 
         st_res = client.get("/api/v1/diode/status")
         assert st_res.status_code == 200

@@ -748,6 +748,36 @@ class DiodeIngestRequest(BaseModel):
     capsule_envelope: dict[str, Any]
 
 
+class GuardBenchmarkRequest(BaseModel):
+    iterations: int = 120
+    fuzz_cases: int = 48
+    seed: int = 20261214
+
+
+class GitHubWebhookVerifyRequest(BaseModel):
+    webhook_secret: str
+    signature_header: str
+    event_name: str = "pull_request"
+    delivery_id: str = ""
+    raw_payload: str
+
+
+class OidcJwksVerifyRequest(BaseModel):
+    token: str
+    jwks: dict[str, Any]
+    expected_issuer: str
+    expected_audience: str
+    now_epoch: int | None = None
+
+
+class KmsEnvelopeSignRequest(BaseModel):
+    provider: str = "AWS_KMS"
+    key_resource: str
+    private_key_pem: str
+    payload_sha256: str
+    context: dict[str, str] = {}
+
+
 def create_app(
     audit_log_path: Optional[str | Path] = None,
     operational_log_path: Optional[str | Path] = None,
@@ -838,9 +868,133 @@ def create_app(
         return cdir
 
     @application.get("/", response_class=HTMLResponse)
+    def root_studio_console() -> HTMLResponse:
+        from crs_forge.web.studio_ui import render_studio_command_center_html
+
+        return HTMLResponse(content=render_studio_command_center_html(), status_code=status.HTTP_200_OK)
+
     @application.get("/console", response_class=HTMLResponse)
     def operator_console() -> HTMLResponse:
         return HTMLResponse(content=render_operator_console_html(), status_code=status.HTTP_200_OK)
+
+    @application.get("/favicon.ico")
+    def favicon_svg():
+        from fastapi.responses import Response
+
+        svg = (
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'>"
+            "<rect width='32' height='32' rx='8' fill='#050508'/>"
+            "<path d='M16 4L26 8v8c0 6.2-4.3 11.6-10 13-5.7-1.4-10-6.8-10-13V8l10-4z' fill='#00f0ff'/>"
+            "</svg>"
+        )
+        return Response(content=svg, media_type="image/svg+xml")
+
+    @application.post("/api/v1/quickstart/bootstrap")
+    def quickstart_bootstrap_endpoint(req: Request) -> dict[str, Any]:
+        import base64
+        import hashlib
+        import json
+        from datetime import datetime, timedelta, timezone
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+
+        demo_root = Path.cwd() / ".crs-forge-demo"
+        repo_dir = demo_root / "sample_repo"
+        secrets_dir = repo_dir / "secrets"
+        repo_dir.mkdir(parents=True, exist_ok=True)
+        secrets_dir.mkdir(parents=True, exist_ok=True)
+
+        sample_code = "\n".join(
+            [
+                "import sqlite3",
+                "import subprocess",
+                "",
+                "def run_lookup(user_id: str, host: str) -> None:",
+                "    conn = sqlite3.connect(':memory:')",
+                "    conn.execute(f'SELECT * FROM users WHERE id = {user_id}')",
+                "    subprocess.run(f'ping -c 1 {host}', shell=True)",
+                "",
+            ]
+        )
+        (repo_dir / "vulnerable_service.py").write_text(sample_code, encoding="utf-8")
+        (secrets_dir / "prod.env").write_text("DB_PASSWORD=super_secret_demo_value\n", encoding="utf-8")
+
+        priv = ec.generate_private_key(ec.SECP256R1())
+        spki_b64 = base64.b64encode(
+            priv.public_key().public_bytes(
+                encoding=serialization.Encoding.DER,
+                format=serialization.PublicFormat.SubjectPublicKeyInfo,
+            )
+        ).decode("ascii")
+
+        key_id = "studio-demo-root-01"
+        keys_map = getattr(req.app.state, "trusted_public_keys", None)
+        if isinstance(keys_map, dict):
+            keys_map[key_id] = spki_b64
+        else:
+            req.app.state.trusted_public_keys = {key_id: spki_b64}
+
+        trusted_path = demo_root / "trusted_keys.json"
+        trusted_path.write_text(json.dumps(req.app.state.trusted_public_keys, indent=2), encoding="utf-8")
+
+        tier2_token = "tier2-studio-demo-token-2026"
+        token_sha256 = hashlib.sha256(tier2_token.encode("utf-8")).hexdigest()
+        now = datetime.now(timezone.utc)
+
+        unsigned_scope = {
+            "schema_version": "1.0.0",
+            "scope_id": "scope-studio-demo-001",
+            "owner_identity": "taha.udaipurwala@crs-forge.local",
+            "authorized_project": "crs-forge-demo",
+            "trust_zone": "ZONE_1_ISOLATED_LAB",
+            "allowed_targets": [repo_dir.as_posix()],
+            "excluded_targets": [secrets_dir.as_posix()],
+            "allowed_operations": [
+                "STATIC_ANALYSIS",
+                "SAFE_VALIDATION_TEST",
+                "PATCH_GENERATION",
+                "REGRESSION_TEST",
+            ],
+            "valid_from_utc": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "valid_until_utc": (now + timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "human_approval": {
+                "approved_by": "taha.udaipurwala@crs-forge.local",
+                "approval_reference": "CHG-2026-STUDIO",
+                "approved_at_utc": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "max_approved_tier": 2,
+                "approval_token_sha256": token_sha256,
+            },
+            "constraints": {
+                "max_requests_per_minute": 600,
+                "allow_network_egress": False,
+                "require_isolated_container": False,
+            },
+        }
+        canonical = json.dumps(unsigned_scope, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        sig_b64 = base64.b64encode(priv.sign(canonical, ec.ECDSA(hashes.SHA256()))).decode("ascii")
+        signed_scope = {
+            **unsigned_scope,
+            "signature": {
+                "algorithm": "ECDSA_P256_SHA256",
+                "key_id": key_id,
+                "signature_base64": sig_b64,
+            },
+        }
+        scope_path = demo_root / "scope.json"
+        scope_path.write_text(json.dumps(signed_scope, indent=2), encoding="utf-8")
+
+        return {
+            "status": "BOOTSTRAPPED",
+            "project_id": "crs-forge-demo",
+            "key_id": key_id,
+            "scope_path": scope_path.as_posix(),
+            "workspace_dir": repo_dir.as_posix(),
+            "excluded_dir": secrets_dir.as_posix(),
+            "tier2_approval_token": tier2_token,
+            "signed_scope_json": json.dumps(signed_scope),
+            "current_epoch_seconds": int(now.timestamp()),
+            "message": "Signed ECDSA P-256 scope, trusted key registration, and sample repository ready.",
+        }
 
     @application.get("/health", response_model=HealthResponseModel)
     def health_check(req: Request) -> JSONResponse:
@@ -2951,12 +3105,19 @@ def create_app(
         )
         return res.to_dict()
 
+    def _diode_dir() -> Path:
+        if audit_log_path is not None:
+            return Path(audit_log_path).resolve().parent
+        if campaign_db_path is not None:
+            return Path(campaign_db_path).resolve().parent
+        return Path("logs").resolve()
+
     @application.post("/api/v1/diode/export")
     def diode_export_endpoint(payload: DiodeExportRequest) -> dict[str, Any]:
         from crs_forge.enclave.attestation import AirGapDiodeTransferEngine
 
-        base_dir = Path(audit_log_path).parent if audit_log_path else Path("logs")
-        engine = AirGapDiodeTransferEngine(base_dir / "diode_state.json")
+        base_dir = _diode_dir()
+        engine = AirGapDiodeTransferEngine(base_dir / "diode_api_export_state.json")
         return engine.export_diode_capsule(
             project_id=payload.project_id,
             transparency_log_path=base_dir / "transparency_log.jsonl",
@@ -2969,11 +3130,12 @@ def create_app(
     def diode_ingest_endpoint(payload: DiodeIngestRequest) -> dict[str, Any]:
         from crs_forge.enclave.attestation import AirGapDiodeTransferEngine
 
-        base_dir = Path(audit_log_path).parent if audit_log_path else Path("logs")
-        engine = AirGapDiodeTransferEngine(base_dir / "diode_ingest_state.json")
+        base_dir = _diode_dir()
+        engine = AirGapDiodeTransferEngine(base_dir / "diode_api_ingest_state.json")
+        keys = dict(trusted_public_keys or {})
         return engine.ingest_diode_capsule(
             capsule_envelope=payload.capsule_envelope,
-            trusted_public_keys=trusted_public_keys or {},
+            trusted_public_keys=keys,
         )
 
     @application.get("/api/v1/diode/status")
@@ -2982,9 +3144,72 @@ def create_app(
 
         base_dir = Path(audit_log_path).parent if audit_log_path else Path("logs")
         return {
-            "exporter": AirGapDiodeTransferEngine(base_dir / "diode_state.json").get_status(),
-            "ingestor": AirGapDiodeTransferEngine(base_dir / "diode_ingest_state.json").get_status(),
+            "exporter": AirGapDiodeTransferEngine(base_dir / "diode_api_export_state.json").get_status(),
+            "ingestor": AirGapDiodeTransferEngine(base_dir / "diode_api_ingest_state.json").get_status(),
         }
+
+    from crs_forge.runtime.production_hardening import install_production_hardening
+
+    install_production_hardening(
+        application,
+        audit_log_path=audit_log_path,
+        campaign_db_path=campaign_db_path,
+        trusted_public_keys=trusted_public_keys,
+    )
+
+    @application.get("/studio", response_class=HTMLResponse)
+    def studio_command_center_ui() -> HTMLResponse:
+        from crs_forge.web.studio_ui import render_studio_command_center_html
+
+        return HTMLResponse(content=render_studio_command_center_html(), status_code=200)
+
+    @application.post("/api/v1/benchmarks/guard-suite")
+    def guard_benchmark_suite_endpoint(payload: GuardBenchmarkRequest) -> dict[str, Any]:
+        from crs_forge.runtime.benchmark_fuzzer import run_cpp_guard_fuzz_and_benchmark
+
+        return run_cpp_guard_fuzz_and_benchmark(
+            iterations=payload.iterations,
+            fuzz_cases=payload.fuzz_cases,
+            seed=payload.seed,
+        )
+
+    @application.post("/api/v1/integrations/github/webhook")
+    def github_live_webhook_endpoint(payload: GitHubWebhookVerifyRequest) -> dict[str, Any]:
+        from crs_forge.integrations.live_adapters import GitHubAppLiveAdapter
+
+        adapter = GitHubAppLiveAdapter(payload.webhook_secret)
+        return adapter.verify_webhook_event(
+            raw_body=payload.raw_payload.encode("utf-8"),
+            signature_header=payload.signature_header,
+            event_name=payload.event_name,
+            delivery_id=payload.delivery_id,
+        )
+
+    @application.post("/api/v1/integrations/oidc/verify-jwks")
+    def oidc_jwks_verify_endpoint(payload: OidcJwksVerifyRequest) -> dict[str, Any]:
+        from crs_forge.integrations.live_adapters import OidcJwksVerifierAdapter
+
+        verifier = OidcJwksVerifierAdapter(payload.jwks)
+        return verifier.verify_jwt(
+            token=payload.token,
+            expected_issuer=payload.expected_issuer,
+            expected_audience=payload.expected_audience,
+            now_epoch=payload.now_epoch,
+        )
+
+    @application.post("/api/v1/integrations/kms/sign-envelope")
+    def kms_sign_envelope_endpoint(payload: KmsEnvelopeSignRequest) -> dict[str, Any]:
+        from crs_forge.integrations.live_adapters import CloudKmsEnvelopeAdapter
+
+        adapter = CloudKmsEnvelopeAdapter(
+            provider=payload.provider,
+            key_arn_or_resource=payload.key_resource,
+            private_key_pem=payload.private_key_pem,
+        )
+        return adapter.sign_digest_envelope(
+            payload_sha256_hex=payload.payload_sha256,
+            context=payload.context,
+        )
 
     return application
 

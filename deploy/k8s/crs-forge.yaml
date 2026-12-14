@@ -1,0 +1,64 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: crs-forge-control-plane
+  namespace: crs-forge-system
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: crs-forge-control-plane
+  template:
+    metadata:
+      labels:
+        app: crs-forge-control-plane
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+      containers:
+        - name: control-plane
+          image: ghcr.io/helloai0/crs-forge:v1.0.0
+          ports:
+            - containerPort: 8000
+              name: http
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 15
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: crs-forge-zero-trust-admission
+webhooks:
+  - name: admission.crs-forge.io
+    admissionReviewVersions: ["v1"]
+    sideEffects: None
+    failurePolicy: Fail
+    timeoutSeconds: 5
+    clientConfig:
+      service:
+        name: crs-forge-control-plane
+        namespace: crs-forge-system
+        path: /api/v1/admission/kubernetes-webhook
+    rules:
+      - apiGroups: ["apps", ""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments", "pods"]

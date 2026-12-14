@@ -121,7 +121,10 @@ def test_operator_console_html_and_fastapi_workspace_dir_campaign(tmp_path: Path
     with TestClient(app) as client:
         ui_root = client.get("/")
         assert ui_root.status_code == 200
-        assert "CRS-Forge — Operator Security Console" in ui_root.text
+        assert "CRS-Forge Studio" in ui_root.text
+        ui_console = client.get("/console")
+        assert ui_console.status_code == 200
+        assert "CRS-Forge — Operator Security Console" in ui_console.text
         assert "/api/v1/campaigns/run" in ui_root.text
 
         ui_console = client.get("/console")

@@ -1,0 +1,27 @@
+name: CRS-Forge C++17 & Python CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake & OpenSSL
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential libssl-dev
+      - name: Build & Test C++17 Fail-Closed Guard
+        run: |
+          cmake -S cpp -B cpp/build -DCMAKE_BUILD_TYPE=Release
+          cmake --build cpp/build --config Release -j
+          ctest --test-dir cpp/build --output-on-failure
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run Python Control Plane Test Suite
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ./python pytest httpx
+          pytest python/tests -v

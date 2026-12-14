@@ -2260,6 +2260,18 @@ def _cmd_diode_ingest(args: argparse.Namespace) -> int:
     return 0 if res.get("ingested") else 1
 
 
+def _cmd_benchmark_guard(args: argparse.Namespace) -> int:
+    from crs_forge.runtime.benchmark_fuzzer import run_cpp_guard_fuzz_and_benchmark
+
+    report = run_cpp_guard_fuzz_and_benchmark(
+        iterations=args.iterations,
+        fuzz_cases=args.fuzz_cases,
+        seed=args.seed,
+    )
+    print(json.dumps(report, indent=2))
+    return 0 if report["fuzzing"]["zero_escapes"] else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="crs-forge",
@@ -3275,6 +3287,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_din.add_argument("--capsule-file", required=True)
     p_din.add_argument("--trusted-keys", required=True)
     p_din.set_defaults(func=_cmd_diode_ingest)
+
+    # ---- Phase 38: C++17 Guard Deterministic Fuzzing & Microsecond Benchmark ----
+    p_bg = subparsers.add_parser(
+        "benchmark-guard",
+        help="Run deterministic adversarial fuzzing and microsecond latency benchmark on C++17 Guard.",
+    )
+    p_bg.add_argument("--iterations", type=int, default=120)
+    p_bg.add_argument("--fuzz-cases", type=int, default=48)
+    p_bg.add_argument("--seed", type=int, default=20261214)
+    p_bg.set_defaults(func=_cmd_benchmark_guard)
 
     return parser
 

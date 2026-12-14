@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: crs-forge-enterprise
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    region: singapore
+    healthCheckPath: /health/live
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: CRS_RATE_LIMIT_ENABLED
+        value: "1"
+      - key: CRS_CORS_ORIGINS
+        value: "*"
