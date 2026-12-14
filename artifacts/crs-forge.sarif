@@ -1,0 +1,30 @@
+{
+  "$schema": "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "CRS-Forge",
+          "version": "0.2.0",
+          "semanticVersion": "0.2.0",
+          "rules": []
+        }
+      },
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "properties": {
+            "correlationId": "ci-gate-bbf3c0207ead",
+            "projectId": "my-service",
+            "trustZone": "ZONE_0_DEFENSIVE_DEV",
+            "campaignStatus": "DENIED_BY_GUARD",
+            "safetyAuditPassed": true,
+            "auditChainValid": true
+          }
+        }
+      ],
+      "results": []
+    }
+  ]
+}

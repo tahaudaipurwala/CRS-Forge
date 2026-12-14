@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0.0",
+  "scope_id": "scope-prod-20261213",
+  "owner_identity": "security-lead@org.local",
+  "authorized_project": "my-service",
+  "trust_zone": "ZONE_0_DEFENSIVE_DEV",
+  "allowed_targets": [
+    "workspace"
+  ],
+  "excluded_targets": [
+    "workspace/secrets"
+  ],
+  "allowed_operations": [
+    "CODE_REVIEW",
+    "STATIC_ANALYSIS",
+    "PATCH_GENERATION"
+  ],
+  "valid_from_utc": "2026-12-13T16:33:54Z",
+  "valid_until_utc": "2027-01-12T16:38:54Z",
+  "human_approval": {
+    "approved_by": "security-lead@org.local",
+    "approval_reference": "CHG-2026-CLI",
+    "approved_at_utc": "2026-12-13T16:38:54Z",
+    "max_approved_tier": 2,
+    "approval_token_sha256": "fff40a06ef4bafeb1a5338395b5b916a63e63a6f5f420cc14a4a20da16603cd6"
+  },
+  "constraints": {
+    "max_requests_per_minute": 60,
+    "allow_network_egress": false,
+    "require_isolated_container": false
+  },
+  "signature": {
+    "algorithm": "ECDSA_P256_SHA256",
+    "key_id": "prod-key-01",
+    "signature_base64": "MEQCIDb3CmCzX76oyKE2trw5KWNOEd6iI+hsHEvB6cpc/EI6AiAFHweiQpNBJuLk46PGJ1cD5EfoEHiizsspg5jjgypT9w=="
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "name": "crs-forge-vibe-shield",
+  "displayName": "CRS-Forge Vibe-Coder Shield & MCP Firewall",
+  "description": "1-second local AI security shield, 1-click vulnerability auto-fix, Safe-to-Launch badge, and MCP firewall for Cursor and VS Code.",
+  "version": "1.0.0",
+  "publisher": "crs-forge",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Programming Languages",
+    "Other"
+  ],
+  "keywords": [
+    "security",
+    "cursor",
+    "ai-firewall",
+    "mcp",
+    "sast",
+    "vibe-coding",
+    "dpdp",
+    "soc2"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "crsForge.scanCurrentFile",
+        "title": "CRS-Forge: Vibe-Coder Shield — Scan Current File"
+      },
+      {
+        "command": "crsForge.fixAllInFile",
+        "title": "CRS-Forge: Vibe-Coder Shield — Auto-Fix All Safe Issues"
+      },
+      {
+        "command": "crsForge.configureMcpFirewall",
+        "title": "CRS-Forge: Install MCP AI-Editor Firewall (.cursor/mcp.json & .vscode/mcp.json)"
+      },
+      {
+        "command": "crsForge.toggleAutoShield",
+        "title": "CRS-Forge: Toggle Real-Time Save Shield"
+      }
+    ],
+    "configuration": {
+      "title": "CRS-Forge Vibe-Coder Shield",
+      "properties": {
+        "crsForge.serverUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:8080",
+          "description": "Local or BYOC CRS-Forge FastAPI endpoint URL."
+        },
+        "crsForge.mode": {
+          "type": "string",
+          "enum": ["hybrid", "local-only"],
+          "default": "hybrid",
+          "description": "Use local CRS-Forge API when running with instant offline fallback, or strictly local-only."
+        },
+        "crsForge.scanOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically scan and update the Safe to Launch badge whenever a file is saved."
+        },
+        "crsForge.cliExecutable": {
+          "type": "string",
+          "default": "crs-forge",
+          "description": "Path to crs-forge CLI binary used when configuring the MCP stdio firewall."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.4.5"
+  }
+}

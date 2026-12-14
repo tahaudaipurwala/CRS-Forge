@@ -1248,6 +1248,203 @@ def _cmd_scan_polyglot(args: argparse.Namespace) -> int:
     return 1 if report.exceeds_threshold(args.fail_on_severity) else 0
 
 
+def _cmd_mcp_proxy(args: argparse.Namespace) -> int:
+    """Run CRS-Forge JSON-RPC 2.0 MCP security proxy over stdio or single-shot request JSON."""
+    import sys
+    from crs_forge.mcp.guard_proxy import MCPGuardProxy
+
+    raw_scope = Path(args.scope_file).read_text(encoding="utf-8")
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    proxy = MCPGuardProxy(
+        raw_scope_json=raw_scope,
+        trusted_public_keys=trusted_keys,
+        audit_log_path=args.audit_log,
+        workspace_root=args.workspace_dir,
+        operator_id=args.operator_id,
+    )
+
+    if args.request_json:
+        msg = json.loads(args.request_json)
+        dec, resp = proxy.evaluate_rpc_message(msg, approval_token=args.approval_token)
+        out_doc = resp if resp is not None else dec.to_dict()
+        print(json.dumps(out_doc, indent=2))
+        return 0 if dec.allowed else 1
+
+    proxy.process_stdio_stream(sys.stdin, sys.stdout, approval_token=args.approval_token)
+    return 0
+
+
+def _cmd_check_supply_chain(args: argparse.Namespace) -> int:
+    """Detect AI-hallucinated (slopsquatted) and typosquatted PyPI/npm packages."""
+    from crs_forge.pipeline.supply_chain_guard import (
+        audit_dependencies_for_slopsquatting,
+        parse_package_json,
+        parse_requirements_lines,
+    )
+
+    deps: list[tuple[str, str, str]] = []
+    if args.requirements:
+        req_text = Path(args.requirements).read_text(encoding="utf-8")
+        for pkg, ver in parse_requirements_lines(req_text):
+            deps.append(("pypi", pkg, ver))
+
+    if args.package_json:
+        pkg_text = Path(args.package_json).read_text(encoding="utf-8")
+        for pkg, ver in parse_package_json(pkg_text):
+            deps.append(("npm", pkg, ver))
+
+    offline_catalog: dict[str, dict[str, Any]] = {}
+    if args.offline_catalog:
+        offline_catalog = json.loads(Path(args.offline_catalog).read_text(encoding="utf-8"))
+
+    def _fetcher(eco: str, pkg: str) -> dict[str, Any] | None:
+        key = f"{eco}:{pkg}"
+        return offline_catalog.get(key)
+
+    report = audit_dependencies_for_slopsquatting(
+        dependencies=deps,
+        metadata_fetcher=_fetcher if args.offline_catalog else None,
+        min_package_age_days=args.min_age_days,
+        require_pinned_versions=not args.allow_unpinned,
+    )
+    print(json.dumps(report.to_dict(), indent=2))
+    return 1 if report.blocked else 0
+
+
+def _cmd_saas_create_tenant(args: argparse.Namespace) -> int:
+    """Provision a multi-tenant SaaS organization."""
+    from crs_forge.saas.control_plane import PlanTier, SaaSControlPlane
+
+    cp = SaaSControlPlane(args.saas_db)
+    tenant = cp.create_tenant(
+        org_name=args.org_name,
+        owner_email=args.owner_email,
+        plan_tier=PlanTier(args.plan_tier),
+    )
+    print(json.dumps(tenant, indent=2))
+    return 0
+
+
+def _cmd_saas_register_repo(args: argparse.Namespace) -> int:
+    """Bind a GitHub repository to a SaaS tenant."""
+    from crs_forge.saas.control_plane import SaaSControlPlane
+
+    cp = SaaSControlPlane(args.saas_db)
+    tenant = cp.authenticate_tenant(args.api_key)
+    repo = cp.register_repository(
+        tenant_id=tenant["tenant_id"],
+        repo_full_name=args.repo,
+        default_branch=args.default_branch,
+        webhook_secret=args.webhook_secret,
+    )
+    print(json.dumps(repo, indent=2))
+    return 0
+
+
+def _cmd_saas_enqueue_job(args: argparse.Namespace) -> int:
+    """Enqueue an async PR scan/fix job (and optionally drain the worker)."""
+    from crs_forge.saas.control_plane import SaaSControlPlane
+    from crs_forge.saas.job_worker import AsyncScanWorker
+
+    cp = SaaSControlPlane(args.saas_db)
+    tenant = cp.authenticate_tenant(args.api_key)
+    job = cp.enqueue_job(
+        tenant_id=tenant["tenant_id"],
+        repo_full_name=args.repo,
+        workspace_dir=args.workspace_dir,
+        pr_number=args.pr_number,
+        head_sha=args.head_sha,
+        auto_fix=not args.scan_only,
+    )
+    if args.drain_worker:
+        worker = AsyncScanWorker(cp, cache_dir=args.cache_dir)
+        worker.drain_all()
+        job = cp.get_job(tenant_id=tenant["tenant_id"], job_id=job["job_id"])
+    print(json.dumps(job, indent=2))
+    return 0
+
+
+def _cmd_saas_billing_summary(args: argparse.Namespace) -> int:
+    """Inspect the Pay-Only-When-Fixed billing ledger for a tenant."""
+    from crs_forge.saas.control_plane import SaaSControlPlane
+
+    cp = SaaSControlPlane(args.saas_db)
+    tenant = cp.authenticate_tenant(args.api_key)
+    summary = cp.get_billing_summary(tenant_id=tenant["tenant_id"])
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+def _cmd_issue_certificate(args: argparse.Namespace) -> int:
+    """Issue an ECDSA P-256 signed DPDP / SOC 2 / ISO 27001 compliance certificate."""
+    from crs_forge.compliance.certificate_issuer import (
+        issue_compliance_certificate,
+        render_certificate_html,
+    )
+    from crs_forge.compliance.trust_badge import render_trust_badge_svg
+
+    cert = issue_compliance_certificate(
+        org_name=args.org_name,
+        project_id=args.project_id,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+        audit_log_path=args.audit_log,
+        open_critical=args.open_critical,
+        open_high=args.open_high,
+        open_medium=args.open_medium,
+        verified_fixes_count=args.verified_fixes,
+        valid_days=args.valid_days,
+    )
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(cert, indent=2), encoding="utf-8")
+
+    if args.html_out:
+        html_path = Path(args.html_out)
+        html_path.parent.mkdir(parents=True, exist_ok=True)
+        html_path.write_text(render_certificate_html(cert), encoding="utf-8")
+
+    if args.badge_out:
+        badge_path = Path(args.badge_out)
+        badge_path.parent.mkdir(parents=True, exist_ok=True)
+        badge_path.write_text(render_trust_badge_svg(cert, verified=True), encoding="utf-8")
+
+    print(json.dumps(cert, indent=2))
+    return 0
+
+
+def _cmd_verify_certificate(args: argparse.Namespace) -> int:
+    """Cryptographically verify a signed compliance certificate against trusted keys."""
+    from crs_forge.compliance.certificate_issuer import verify_compliance_certificate
+
+    cert_doc = json.loads(Path(args.certificate_file).read_text(encoding="utf-8"))
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    res = verify_compliance_certificate(cert_doc, trusted_keys)
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_render_badge(args: argparse.Namespace) -> int:
+    """Render an embeddable SVG trust badge from a compliance certificate."""
+    from crs_forge.compliance.certificate_issuer import verify_compliance_certificate
+    from crs_forge.compliance.trust_badge import render_trust_badge_svg
+
+    cert_doc = json.loads(Path(args.certificate_file).read_text(encoding="utf-8"))
+    verified = True
+    if args.trusted_keys:
+        trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+        verified = verify_compliance_certificate(cert_doc, trusted_keys).valid
+
+    svg = render_trust_badge_svg(cert_doc, verified=verified)
+    if args.out:
+        out_p = Path(args.out)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(svg, encoding="utf-8")
+    else:
+        print(svg)
+    return 0 if verified else 1
+
+
 def _cmd_test_llm_fence(args: argparse.Namespace) -> int:
     fence = PromptInjectionFence()
     fenced = fence.build_analysis_prompt(
@@ -1298,6 +1495,164 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         reload=False,
     )
     return 0
+
+
+# === PHASE 24: Cursor & VS Code Vibe-Coder Shield Engine ===
+def _cmd_vibe_shield(args: argparse.Namespace) -> int:
+    from crs_forge.editor.vibe_shield import run_vibe_shield_on_file
+
+    raw_scope = Path(args.scope_file).read_text(encoding="utf-8") if args.scope_file else None
+    trusted_keys = (
+        json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+        if args.trusted_keys
+        else None
+    )
+    report = run_vibe_shield_on_file(
+        file_path=args.file,
+        auto_fix=args.auto_fix,
+        write_in_place=args.apply,
+        raw_scope_json=raw_scope,
+        trusted_public_keys=trusted_keys,
+        audit_log_path=args.audit_log if args.scope_file else None,
+        approval_token=args.approval_token,
+    )
+    print(json.dumps(report.to_dict(), indent=2))
+    return 0 if report.safe_to_launch else 1
+# === END PHASE 24 ===
+
+
+# === PHASE 25: Autonomous PR Provenance (in-toto / OpenVEX) & Executive Portal ===
+def _cmd_attest_pr_fix(args: argparse.Namespace) -> int:
+    from crs_forge.remediation.pr_bot import issue_pr_patch_attestation
+
+    orig_text = Path(args.original_file).read_text(encoding="utf-8")
+    patched_text = Path(args.patched_file).read_text(encoding="utf-8")
+    fixed_rules = json.loads(Path(args.findings_json).read_text(encoding="utf-8")) if args.findings_json else []
+
+    bundle = issue_pr_patch_attestation(
+        repo_full_name=args.repo,
+        pr_number=args.pr_number,
+        head_sha=args.head_sha,
+        file_path=args.repo_file_path,
+        original_content=orig_text,
+        patched_content=patched_text,
+        fixed_rules=fixed_rules,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+        guard_audit_hash=args.guard_audit_hash or "",
+    )
+    out_p = Path(args.out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(bundle, indent=2), encoding="utf-8")
+    print(json.dumps(bundle, indent=2))
+    return 0
+
+
+def _cmd_verify_pr_attestation(args: argparse.Namespace) -> int:
+    from crs_forge.remediation.pr_bot import verify_pr_patch_attestation
+
+    doc = json.loads(Path(args.attestation_file).read_text(encoding="utf-8"))
+    envelope = doc.get("provenance_envelope", doc)
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    res = verify_pr_patch_attestation(envelope, trusted_keys)
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_executive_summary(args: argparse.Namespace) -> int:
+    from crs_forge.remediation.executive_portal import (
+        compute_executive_posture_summary,
+        render_executive_portal_html,
+    )
+
+    summary = compute_executive_posture_summary(
+        saas_db_path=args.saas_db,
+        certificates_dir=args.certificates_dir,
+        audit_log_path=args.audit_log,
+    )
+    if args.html_out:
+        hp = Path(args.html_out)
+        hp.parent.mkdir(parents=True, exist_ok=True)
+        hp.write_text(render_executive_portal_html(summary), encoding="utf-8")
+    print(json.dumps(summary, indent=2))
+    return 0
+# === END PHASE 25 ===
+
+
+# === PHASE 26: CycloneDX 1.5 Signed SBOM, Zero-Day CVE Radar & Watchtower ===
+def _cmd_generate_sbom(args: argparse.Namespace) -> int:
+    from crs_forge.sbom.cyclonedx_sbom import generate_signed_cyclonedx_sbom
+
+    sbom_doc = generate_signed_cyclonedx_sbom(
+        workspace_dir=args.workspace_dir,
+        project_id=args.project_id,
+        repo_full_name=args.repo,
+        key_id=args.key_id,
+        private_key_path=args.private_key,
+    )
+    out_p = Path(args.out)
+    out_p.parent.mkdir(parents=True, exist_ok=True)
+    out_p.write_text(json.dumps(sbom_doc, indent=2), encoding="utf-8")
+    print(json.dumps(sbom_doc, indent=2))
+    return 0
+
+
+def _cmd_verify_sbom(args: argparse.Namespace) -> int:
+    from crs_forge.sbom.cyclonedx_sbom import verify_signed_cyclonedx_sbom
+
+    sbom_doc = json.loads(Path(args.sbom_file).read_text(encoding="utf-8"))
+    trusted_keys = json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+    res = verify_signed_cyclonedx_sbom(sbom_doc, trusted_keys)
+    print(json.dumps(res.to_dict(), indent=2))
+    return 0 if res.valid else 1
+
+
+def _cmd_cve_radar(args: argparse.Namespace) -> int:
+    from crs_forge.sbom.cve_radar import evaluate_zero_day_blast_radius
+
+    envelopes = [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.sbom_files]
+    trusted_keys = (
+        json.loads(Path(args.trusted_keys).read_text(encoding="utf-8"))
+        if args.trusted_keys
+        else None
+    )
+    vex_docs = (
+        [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.openvex_files]
+        if args.openvex_files
+        else None
+    )
+    report = evaluate_zero_day_blast_radius(
+        sbom_envelopes=envelopes,
+        cve_id=args.cve_id,
+        ecosystem=args.ecosystem,
+        package_name=args.package,
+        fixed_version=args.fixed_version,
+        severity=args.severity,
+        summary=args.summary or "",
+        trusted_public_keys=trusted_keys,
+        openvex_docs=vex_docs,
+    )
+    print(json.dumps(report, indent=2))
+    return 1 if report["fleet_blast_radius"]["action_required"] else 0
+
+
+def _cmd_watchtower_check(args: argparse.Namespace) -> int:
+    from crs_forge.sbom.cve_radar import run_continuous_compliance_watchtower
+
+    radar_docs = (
+        [json.loads(Path(p).read_text(encoding="utf-8")) for p in args.radar_reports]
+        if args.radar_reports
+        else None
+    )
+    status_doc = run_continuous_compliance_watchtower(
+        certificates_dir=args.certificates_dir,
+        audit_log_path=args.audit_log,
+        radar_reports=radar_docs,
+        expiry_warning_days=args.expiry_warning_days,
+    )
+    print(json.dumps(status_doc, indent=2))
+    return 0 if status_doc["watchtower_status"] == "HEALTHY" else 1
+# === END PHASE 26 ===
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1737,6 +2092,101 @@ def build_parser() -> argparse.ArgumentParser:
     p_poly.add_argument("--sarif-out", default=None)
     p_poly.set_defaults(func=_cmd_scan_polyglot)
 
+    # ---- Phase 21: MCP AI-Editor Firewall Proxy & Slopsquatting Supply-Chain Gate ----
+    p_mcp = subparsers.add_parser(
+        "mcp-proxy",
+        help="Run CRS-Forge JSON-RPC 2.0 MCP security proxy over stdio or single-shot request JSON.",
+    )
+    p_mcp.add_argument("--scope-file", required=True)
+    p_mcp.add_argument("--trusted-keys", required=True)
+    p_mcp.add_argument("--workspace-dir", default=".")
+    p_mcp.add_argument("--operator-id", default="mcp-editor-agent@crs-forge.local")
+    p_mcp.add_argument("--approval-token", default=None)
+    p_mcp.add_argument("--audit-log", default="logs/cli_guard_audit.jsonl")
+    p_mcp.add_argument("--request-json", default=None)
+    p_mcp.set_defaults(func=_cmd_mcp_proxy)
+
+    p_sc = subparsers.add_parser(
+        "check-supply-chain",
+        help="Detect AI-hallucinated (slopsquatted) and typosquatted PyPI/npm packages.",
+    )
+    p_sc.add_argument("--requirements", default=None)
+    p_sc.add_argument("--package-json", default=None)
+    p_sc.add_argument("--offline-catalog", default=None)
+    p_sc.add_argument("--min-age-days", type=int, default=30)
+    p_sc.add_argument("--allow-unpinned", action="store_true")
+    p_sc.set_defaults(func=_cmd_check_supply_chain)
+
+    # ---- Phase 22: Multi-Tenant SaaS Control Plane, Async Queue & Pay-Only-When-Fixed ----
+    p_st = subparsers.add_parser("saas-create-tenant", help="Provision a multi-tenant SaaS organization.")
+    p_st.add_argument("--org-name", required=True)
+    p_st.add_argument("--owner-email", required=True)
+    p_st.add_argument("--plan-tier", default="FREE", choices=["FREE", "STARTUP_SHIELD", "ENTERPRISE_BYOC"])
+    p_st.add_argument("--saas-db", default="logs/saas_control_plane.sqlite3")
+    p_st.set_defaults(func=_cmd_saas_create_tenant)
+
+    p_sr = subparsers.add_parser("saas-register-repo", help="Bind a GitHub repository to a SaaS tenant.")
+    p_sr.add_argument("--api-key", required=True)
+    p_sr.add_argument("--repo", required=True)
+    p_sr.add_argument("--default-branch", default="main")
+    p_sr.add_argument("--webhook-secret", default=None)
+    p_sr.add_argument("--saas-db", default="logs/saas_control_plane.sqlite3")
+    p_sr.set_defaults(func=_cmd_saas_register_repo)
+
+    p_sj = subparsers.add_parser("saas-enqueue-job", help="Enqueue an async PR scan/fix job.")
+    p_sj.add_argument("--api-key", required=True)
+    p_sj.add_argument("--repo", required=True)
+    p_sj.add_argument("--workspace-dir", required=True)
+    p_sj.add_argument("--pr-number", type=int, default=None)
+    p_sj.add_argument("--head-sha", default=None)
+    p_sj.add_argument("--scan-only", action="store_true")
+    p_sj.add_argument("--drain-worker", action="store_true")
+    p_sj.add_argument("--cache-dir", default="logs/saas_diff_cache")
+    p_sj.add_argument("--saas-db", default="logs/saas_control_plane.sqlite3")
+    p_sj.set_defaults(func=_cmd_saas_enqueue_job)
+
+    p_sb = subparsers.add_parser("saas-billing-summary", help="Inspect Pay-Only-When-Fixed billing ledger.")
+    p_sb.add_argument("--api-key", required=True)
+    p_sb.add_argument("--saas-db", default="logs/saas_control_plane.sqlite3")
+    p_sb.set_defaults(func=_cmd_saas_billing_summary)
+
+    # ---- Phase 23: Deal-Closer DPDP / SOC 2 / ISO 27001 Certificates & Trust Badges ----
+    p_ic = subparsers.add_parser(
+        "issue-certificate",
+        help="Issue an ECDSA P-256 signed DPDP / SOC 2 / ISO 27001 compliance certificate.",
+    )
+    p_ic.add_argument("--org-name", required=True)
+    p_ic.add_argument("--project-id", required=True)
+    p_ic.add_argument("--key-id", required=True)
+    p_ic.add_argument("--private-key", required=True)
+    p_ic.add_argument("--audit-log", default="logs/cli_guard_audit.jsonl")
+    p_ic.add_argument("--open-critical", type=int, default=0)
+    p_ic.add_argument("--open-high", type=int, default=0)
+    p_ic.add_argument("--open-medium", type=int, default=0)
+    p_ic.add_argument("--verified-fixes", type=int, default=0)
+    p_ic.add_argument("--valid-days", type=int, default=90)
+    p_ic.add_argument("--out", required=True)
+    p_ic.add_argument("--html-out", default=None)
+    p_ic.add_argument("--badge-out", default=None)
+    p_ic.set_defaults(func=_cmd_issue_certificate)
+
+    p_vc = subparsers.add_parser(
+        "verify-certificate",
+        help="Cryptographically verify a signed compliance certificate against trusted keys.",
+    )
+    p_vc.add_argument("--certificate-file", required=True)
+    p_vc.add_argument("--trusted-keys", required=True)
+    p_vc.set_defaults(func=_cmd_verify_certificate)
+
+    p_rb = subparsers.add_parser(
+        "render-badge",
+        help="Render an embeddable SVG trust badge from a compliance certificate.",
+    )
+    p_rb.add_argument("--certificate-file", required=True)
+    p_rb.add_argument("--trusted-keys", default=None)
+    p_rb.add_argument("--out", default=None)
+    p_rb.set_defaults(func=_cmd_render_badge)
+
     p_fence = subparsers.add_parser("test-llm-fence", help="Verify prompt-injection neutralization on a code snippet.")
     p_fence.add_argument("--file-path", default="src/sample.py")
     p_fence.add_argument("--snippet", required=True)
@@ -1753,6 +2203,102 @@ def build_parser() -> argparse.ArgumentParser:
     p_srv.add_argument("--ops-log", default="logs/python_ops.jsonl")
     p_srv.add_argument("--db-path", default="logs/campaigns.sqlite3")
     p_srv.set_defaults(func=_cmd_serve)
+
+    # ---- Phase 24: Cursor & VS Code Vibe-Coder Shield Engine ----
+    p_vs = subparsers.add_parser(
+        "vibe-shield",
+        help="Run 1-second Vibe-Coder Shield analysis and optional verified auto-patch on a file.",
+    )
+    p_vs.add_argument("--file", required=True)
+    p_vs.add_argument("--auto-fix", action="store_true")
+    p_vs.add_argument("--apply", action="store_true")
+    p_vs.add_argument("--scope-file", default=None)
+    p_vs.add_argument("--trusted-keys", default=None)
+    p_vs.add_argument("--approval-token", default=None)
+    p_vs.add_argument("--audit-log", default="logs/cli_guard_audit.jsonl")
+    p_vs.set_defaults(func=_cmd_vibe_shield)
+
+    # ---- Phase 25: Autonomous PR Provenance (in-toto / OpenVEX) & Executive Portal ----
+    p_ap = subparsers.add_parser(
+        "attest-pr-fix",
+        help="Generate an ECDSA P-256 signed in-toto v1 patch provenance attestation + OpenVEX advisory.",
+    )
+    p_ap.add_argument("--repo", required=True)
+    p_ap.add_argument("--pr-number", type=int, required=True)
+    p_ap.add_argument("--head-sha", required=True)
+    p_ap.add_argument("--repo-file-path", required=True)
+    p_ap.add_argument("--original-file", required=True)
+    p_ap.add_argument("--patched-file", required=True)
+    p_ap.add_argument("--findings-json", default=None)
+    p_ap.add_argument("--key-id", required=True)
+    p_ap.add_argument("--private-key", required=True)
+    p_ap.add_argument("--guard-audit-hash", default=None)
+    p_ap.add_argument("--out", required=True)
+    p_ap.set_defaults(func=_cmd_attest_pr_fix)
+
+    p_va = subparsers.add_parser(
+        "verify-pr-attestation",
+        help="Verify an ECDSA P-256 signed in-toto v1 PR patch provenance attestation.",
+    )
+    p_va.add_argument("--attestation-file", required=True)
+    p_va.add_argument("--trusted-keys", required=True)
+    p_va.set_defaults(func=_cmd_verify_pr_attestation)
+
+    p_ex = subparsers.add_parser(
+        "executive-summary",
+        help="Generate executive fleet security posture, ROI summary JSON, and optional HTML portal.",
+    )
+    p_ex.add_argument("--saas-db", default="logs/saas_control_plane.sqlite3")
+    p_ex.add_argument("--certificates-dir", default="logs/issued_certificates")
+    p_ex.add_argument("--audit-log", default="logs/cli_guard_audit.jsonl")
+    p_ex.add_argument("--html-out", default=None)
+    p_ex.set_defaults(func=_cmd_executive_summary)
+
+    # ---- Phase 26: CycloneDX 1.5 Signed SBOM, Zero-Day CVE Radar & Watchtower ----
+    p_gs = subparsers.add_parser(
+        "generate-sbom",
+        help="Generate an ECDSA P-256 signed CycloneDX v1.5 SBOM for a workspace.",
+    )
+    p_gs.add_argument("--workspace-dir", required=True)
+    p_gs.add_argument("--project-id", required=True)
+    p_gs.add_argument("--repo", required=True)
+    p_gs.add_argument("--key-id", required=True)
+    p_gs.add_argument("--private-key", required=True)
+    p_gs.add_argument("--out", required=True)
+    p_gs.set_defaults(func=_cmd_generate_sbom)
+
+    p_vsb = subparsers.add_parser(
+        "verify-sbom",
+        help="Cryptographically verify an ECDSA P-256 signed CycloneDX v1.5 SBOM.",
+    )
+    p_vsb.add_argument("--sbom-file", required=True)
+    p_vsb.add_argument("--trusted-keys", required=True)
+    p_vsb.set_defaults(func=_cmd_verify_sbom)
+
+    p_cr = subparsers.add_parser(
+        "cve-radar",
+        help="Evaluate zero-day CVE blast radius across signed SBOMs and OpenVEX advisories.",
+    )
+    p_cr.add_argument("--sbom-files", nargs="+", required=True)
+    p_cr.add_argument("--cve-id", required=True)
+    p_cr.add_argument("--ecosystem", required=True)
+    p_cr.add_argument("--package", required=True)
+    p_cr.add_argument("--fixed-version", default=None)
+    p_cr.add_argument("--severity", default="CRITICAL")
+    p_cr.add_argument("--summary", default="")
+    p_cr.add_argument("--trusted-keys", default=None)
+    p_cr.add_argument("--openvex-files", nargs="*", default=None)
+    p_cr.set_defaults(func=_cmd_cve_radar)
+
+    p_wt = subparsers.add_parser(
+        "watchtower-check",
+        help="Run Continuous Compliance Watchtower check across certificates, audit ledger, and CVE radar.",
+    )
+    p_wt.add_argument("--certificates-dir", default="logs/issued_certificates")
+    p_wt.add_argument("--audit-log", default="logs/cli_guard_audit.jsonl")
+    p_wt.add_argument("--radar-reports", nargs="*", default=None)
+    p_wt.add_argument("--expiry-warning-days", type=int, default=14)
+    p_wt.set_defaults(func=_cmd_watchtower_check)
 
     return parser
 

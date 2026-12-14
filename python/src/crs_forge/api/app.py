@@ -9,8 +9,8 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, AsyncIterator, Mapping, Optional
 
-from fastapi import FastAPI, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI, Header, HTTPException, Request, status
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from crs_forge import __version__
@@ -135,8 +135,8 @@ class ScopeInspectRequest(BaseModel):
 class CiGateRequest(BaseModel):
     """Request body for POST /api/v1/ci/gate.
 
-    Runs a scoped defensive campaign end-to-end and evaluates the CI security
-    gate against its outcome in a single call. Persists the campaign into the
+    Runs a scoped campaign end-to-end and evaluates the CI security gate
+    against its outcome in a single call. Persists the campaign into the
     SQLite ledger so it is queryable via /api/v1/campaigns.
     """
 
@@ -239,6 +239,166 @@ class PolyglotScanRequest(BaseModel):
     raw_scope_json: Optional[str] = None
     operator_id: str = "api-polyglot-scanner@crs-forge.local"
     fail_on_severity: str = "HIGH"
+
+
+# ---------------------------------------------------------------------------
+# Phase 21 — MCP intercept & supply-chain audit request models
+# ---------------------------------------------------------------------------
+
+
+class MCPInterceptRequest(BaseModel):
+    """Request body for POST /api/v1/mcp/intercept."""
+
+    raw_scope_json: str
+    rpc_message: dict[str, Any]
+    workspace_dir: str = "."
+    operator_id: str = "api-mcp-client@crs-forge.local"
+    approval_token: Optional[str] = None
+
+
+class SupplyChainAuditRequest(BaseModel):
+    """Request body for POST /api/v1/supply-chain/audit."""
+
+    requirements_text: Optional[str] = None
+    package_json_text: Optional[str] = None
+    offline_catalog: Optional[dict[str, dict[str, Any]]] = None
+    min_package_age_days: int = 30
+    require_pinned_versions: bool = True
+
+
+# ---------------------------------------------------------------------------
+# Phase 22 — Multi-tenant SaaS control plane request models
+# ---------------------------------------------------------------------------
+
+
+class SaaSCreateTenantRequest(BaseModel):
+    """Request body for POST /api/v1/saas/tenants."""
+
+    org_name: str
+    owner_email: str
+    plan_tier: str = "FREE"
+
+
+class SaaSRegisterRepoRequest(BaseModel):
+    """Request body for POST /api/v1/saas/repos."""
+
+    repo_full_name: str
+    default_branch: str = "main"
+    webhook_secret: Optional[str] = None
+
+
+class SaaSEnqueueJobRequest(BaseModel):
+    """Request body for POST /api/v1/saas/jobs."""
+
+    repo_full_name: str
+    workspace_dir: str
+    pr_number: Optional[int] = None
+    head_sha: Optional[str] = None
+    auto_fix: bool = True
+    drain_worker: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Phase 23 — Compliance certificate & trust badge request models
+# ---------------------------------------------------------------------------
+
+
+class IssueCertificateRequest(BaseModel):
+    """Request body for POST /api/v1/compliance/certificates/issue."""
+
+    org_name: str
+    project_id: str
+    key_id: str
+    private_key_path: str
+    open_critical: int = 0
+    open_high: int = 0
+    open_medium: int = 0
+    verified_fixes_count: int = 0
+    valid_days: int = 90
+
+
+class VerifyCertificateRequest(BaseModel):
+    """Request body for POST /api/v1/compliance/certificates/verify."""
+
+    certificate: dict[str, Any]
+
+
+# === PHASE 24: Cursor & VS Code Vibe-Coder Shield Engine ===
+class VibeShieldRequest(BaseModel):
+    """Request body for POST /api/v1/editor/vibe-shield."""
+
+    file_path: str
+    content: str
+    auto_fix: bool = False
+    raw_scope_json: Optional[str] = None
+    approval_token: Optional[str] = None
+# === END PHASE 24 ===
+
+
+# === PHASE 25: Autonomous PR Provenance (in-toto / OpenVEX) & Executive Portal ===
+class PRPatchAttestationRequest(BaseModel):
+    """Request body for POST /api/v1/remediation/pr-attestation."""
+
+    repo_full_name: str
+    pr_number: int
+    head_sha: str
+    file_path: str
+    original_content: str
+    patched_content: str
+    fixed_rules: list[dict[str, Any]] = Field(default_factory=list)
+    key_id: str
+    private_key_path: str
+    guard_audit_hash: str = ""
+
+
+class VerifyPRAttestationRequest(BaseModel):
+    """Request body for POST /api/v1/remediation/pr-attestation/verify.
+
+    ``provenance_envelope`` may be the raw in-toto envelope or the full
+    bundle emitted by ``attest-pr-fix`` (in which case the caller should
+    pass the ``provenance_envelope`` sub-document).
+    """
+
+    provenance_envelope: dict[str, Any]
+# === END PHASE 25 ===
+
+
+# === PHASE 26: CycloneDX 1.5 Signed SBOM, Zero-Day CVE Radar & Watchtower ===
+class GenerateSbomRequest(BaseModel):
+    """Request body for POST /api/v1/sbom/generate."""
+
+    workspace_dir: str
+    project_id: str
+    repo_full_name: str
+    key_id: str
+    private_key_path: str
+
+
+class VerifySbomRequest(BaseModel):
+    """Request body for POST /api/v1/sbom/verify."""
+
+    sbom_envelope: dict[str, Any]
+
+
+class CveRadarRequest(BaseModel):
+    """Request body for POST /api/v1/sbom/cve-radar."""
+
+    sbom_envelopes: list[dict[str, Any]]
+    cve_id: str
+    ecosystem: str
+    package_name: str
+    fixed_version: Optional[str] = None
+    severity: str = "CRITICAL"
+    summary: str = ""
+    openvex_docs: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class WatchtowerEvaluateRequest(BaseModel):
+    """Request body for POST /api/v1/watchtower/evaluate."""
+
+    radar_reports: list[dict[str, Any]] = Field(default_factory=list)
+    expiry_warning_days: int = 14
+# === END PHASE 26 ===
 
 
 def _load_trusted_keys_from_env() -> dict[str, str]:
@@ -377,6 +537,17 @@ def create_app(
                 detail=f"Fail-closed: C++ Guard Layer unavailable ({detail})",
             )
         return client
+
+    def _get_saas_control_plane() -> Any:
+        from crs_forge.saas.control_plane import SaaSControlPlane
+
+        saas_db = resolved_db_path.with_name("saas_control_plane.sqlite3")
+        return SaaSControlPlane(saas_db)
+
+    def _cert_store_dir() -> Path:
+        cdir = resolved_audit_path.parent / "issued_certificates"
+        cdir.mkdir(parents=True, exist_ok=True)
+        return cdir
 
     @application.get("/", response_class=HTMLResponse)
     @application.get("/console", response_class=HTMLResponse)
@@ -1437,6 +1608,394 @@ def create_app(
         body = report.to_dict()
         body["threshold_exceeded"] = exceeded
         return body
+
+    # ------------------------------------------------------------------
+    # Phase 21 — MCP AI-Editor Firewall Proxy & Slopsquatting Supply-Chain Gate
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/mcp/intercept")
+    def mcp_intercept_endpoint(payload: MCPInterceptRequest) -> dict[str, Any]:
+        """Intercept and Guard-evaluate a JSON-RPC 2.0 MCP message from an AI editor."""
+        from crs_forge.mcp.guard_proxy import MCPGuardProxy
+
+        proxy = MCPGuardProxy(
+            raw_scope_json=payload.raw_scope_json,
+            trusted_public_keys=resolved_keys,
+            audit_log_path=resolved_audit_path,
+            workspace_root=payload.workspace_dir,
+            operator_id=payload.operator_id,
+        )
+        decision, rpc_resp = proxy.evaluate_rpc_message(
+            payload.rpc_message,
+            approval_token=payload.approval_token,
+        )
+        return {
+            "decision": decision.to_dict(),
+            "jsonrpc_response": rpc_resp,
+        }
+
+    @application.post("/api/v1/supply-chain/audit")
+    def supply_chain_audit_endpoint(payload: SupplyChainAuditRequest) -> dict[str, Any]:
+        """Detect AI-hallucinated (slopsquatted) and typosquatted PyPI/npm packages."""
+        from crs_forge.pipeline.supply_chain_guard import (
+            audit_dependencies_for_slopsquatting,
+            parse_package_json,
+            parse_requirements_lines,
+        )
+
+        deps: list[tuple[str, str, str]] = []
+        if payload.requirements_text:
+            for pkg, ver in parse_requirements_lines(payload.requirements_text):
+                deps.append(("pypi", pkg, ver))
+        if payload.package_json_text:
+            for pkg, ver in parse_package_json(payload.package_json_text):
+                deps.append(("npm", pkg, ver))
+
+        catalog = payload.offline_catalog or {}
+
+        def _fetcher(eco: str, pkg: str) -> dict[str, Any] | None:
+            return catalog.get(f"{eco}:{pkg}")
+
+        report = audit_dependencies_for_slopsquatting(
+            dependencies=deps,
+            metadata_fetcher=_fetcher if payload.offline_catalog is not None else None,
+            min_package_age_days=payload.min_package_age_days,
+            require_pinned_versions=payload.require_pinned_versions,
+        )
+        return report.to_dict()
+
+    # ------------------------------------------------------------------
+    # Phase 22 — Multi-tenant SaaS control plane, async queue & Pay-Only-When-Fixed
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/saas/tenants")
+    def saas_create_tenant_endpoint(payload: SaaSCreateTenantRequest) -> dict[str, Any]:
+        """Provision a multi-tenant SaaS organization."""
+        from crs_forge.saas.control_plane import PlanTier
+
+        cp = _get_saas_control_plane()
+        return cp.create_tenant(
+            org_name=payload.org_name,
+            owner_email=payload.owner_email,
+            plan_tier=PlanTier(payload.plan_tier),
+        )
+
+    @application.post("/api/v1/saas/repos")
+    def saas_register_repo_endpoint(
+        payload: SaaSRegisterRepoRequest,
+        x_crs_tenant_key: str = Header(default=""),
+    ) -> dict[str, Any]:
+        """Bind a GitHub repository to a SaaS tenant."""
+        from crs_forge.saas.control_plane import TenantAuthError, TenantQuotaError
+
+        cp = _get_saas_control_plane()
+        try:
+            tenant = cp.authenticate_tenant(x_crs_tenant_key)
+            return cp.register_repository(
+                tenant_id=tenant["tenant_id"],
+                repo_full_name=payload.repo_full_name,
+                default_branch=payload.default_branch,
+                webhook_secret=payload.webhook_secret,
+            )
+        except TenantAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+        except TenantQuotaError as exc:
+            raise HTTPException(status_code=402, detail=str(exc)) from exc
+
+    @application.post("/api/v1/saas/jobs")
+    def saas_enqueue_job_endpoint(
+        payload: SaaSEnqueueJobRequest,
+        x_crs_tenant_key: str = Header(default=""),
+    ) -> dict[str, Any]:
+        """Enqueue an async PR scan/fix job (optionally drain the worker synchronously)."""
+        from crs_forge.saas.control_plane import TenantAuthError
+        from crs_forge.saas.job_worker import AsyncScanWorker
+
+        cp = _get_saas_control_plane()
+        try:
+            tenant = cp.authenticate_tenant(x_crs_tenant_key)
+            job = cp.enqueue_job(
+                tenant_id=tenant["tenant_id"],
+                repo_full_name=payload.repo_full_name,
+                workspace_dir=payload.workspace_dir,
+                pr_number=payload.pr_number,
+                head_sha=payload.head_sha,
+                auto_fix=payload.auto_fix,
+            )
+            if payload.drain_worker:
+                cache_dir = Path(cp.db_path).with_name("saas_diff_cache")
+                worker = AsyncScanWorker(cp, cache_dir=cache_dir)
+                worker.drain_all()
+                job = cp.get_job(tenant_id=tenant["tenant_id"], job_id=job["job_id"])
+            return job
+        except TenantAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    @application.get("/api/v1/saas/jobs/{job_id}")
+    def saas_get_job_endpoint(
+        job_id: str,
+        x_crs_tenant_key: str = Header(default=""),
+    ) -> dict[str, Any]:
+        """Fetch a single scan/fix job record for the authenticated tenant."""
+        from crs_forge.saas.control_plane import TenantAuthError
+
+        cp = _get_saas_control_plane()
+        try:
+            tenant = cp.authenticate_tenant(x_crs_tenant_key)
+            return cp.get_job(tenant_id=tenant["tenant_id"], job_id=job_id)
+        except TenantAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    @application.get("/api/v1/saas/billing")
+    def saas_billing_endpoint(
+        x_crs_tenant_key: str = Header(default=""),
+    ) -> dict[str, Any]:
+        """Inspect the Pay-Only-When-Fixed billing ledger for the authenticated tenant."""
+        from crs_forge.saas.control_plane import TenantAuthError
+
+        cp = _get_saas_control_plane()
+        try:
+            tenant = cp.authenticate_tenant(x_crs_tenant_key)
+            return cp.get_billing_summary(tenant_id=tenant["tenant_id"])
+        except TenantAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    @application.post("/api/v1/webhooks/github")
+    async def github_webhook_endpoint(
+        request: Request,
+        x_github_event: str = Header(default="pull_request"),
+        x_hub_signature_256: Optional[str] = Header(default=None),
+        x_crs_workspace_dir: str = Header(default="./workspace"),
+    ) -> dict[str, Any]:
+        """Receive a GitHub webhook, verify signature, and enqueue a scan/fix job."""
+        from crs_forge.saas.control_plane import TenantAuthError
+        from crs_forge.saas.github_webhook import handle_github_webhook
+
+        raw_body = await request.body()
+        cp = _get_saas_control_plane()
+        try:
+            return handle_github_webhook(
+                control_plane=cp,
+                event_type=x_github_event,
+                raw_body=raw_body,
+                signature_header=x_hub_signature_256,
+                default_webhook_secret="crs-forge-default-webhook-secret",
+                workspace_dir=x_crs_workspace_dir,
+                auto_fix=True,
+            )
+        except TenantAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+    # ------------------------------------------------------------------
+    # Phase 23 — Deal-Closer Compliance Certificates & Trust Badges
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/compliance/certificates/issue")
+    def issue_compliance_certificate_endpoint(payload: IssueCertificateRequest) -> dict[str, Any]:
+        """Issue an ECDSA P-256 signed DPDP / SOC 2 / ISO 27001 compliance certificate."""
+        from crs_forge.compliance.certificate_issuer import issue_compliance_certificate
+
+        cert = issue_compliance_certificate(
+            org_name=payload.org_name,
+            project_id=payload.project_id,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+            audit_log_path=resolved_audit_path,
+            open_critical=payload.open_critical,
+            open_high=payload.open_high,
+            open_medium=payload.open_medium,
+            verified_fixes_count=payload.verified_fixes_count,
+            valid_days=payload.valid_days,
+        )
+        cert_id = cert["payload"]["certificate_id"]
+        (_cert_store_dir() / f"{cert_id}.json").write_text(
+            json.dumps(cert, indent=2),
+            encoding="utf-8",
+        )
+        return {
+            "certificate": cert,
+            "report_html_url": f"/api/v1/compliance/certificates/{cert_id}/report.html",
+            "badge_svg_url": f"/api/v1/compliance/badges/{cert_id}.svg",
+        }
+
+    @application.post("/api/v1/compliance/certificates/verify")
+    def verify_compliance_certificate_endpoint(payload: VerifyCertificateRequest) -> dict[str, Any]:
+        """Cryptographically verify a signed compliance certificate against trusted keys."""
+        from crs_forge.compliance.certificate_issuer import verify_compliance_certificate
+
+        res = verify_compliance_certificate(payload.certificate, resolved_keys)
+        return res.to_dict()
+
+    @application.get("/api/v1/compliance/certificates/{cert_id}")
+    def get_compliance_certificate_endpoint(cert_id: str) -> dict[str, Any]:
+        """Fetch a previously-issued compliance certificate JSON record by ID."""
+        safe_id = Path(cert_id).name
+        cpath = _cert_store_dir() / f"{safe_id}.json"
+        if not cpath.is_file():
+            raise HTTPException(status_code=404, detail=f"Unknown certificate_id: {cert_id}")
+        return json.loads(cpath.read_text(encoding="utf-8"))
+
+    @application.get("/api/v1/compliance/certificates/{cert_id}/report.html")
+    def get_compliance_certificate_html_endpoint(cert_id: str) -> Response:
+        """Render the printable HTML report for a previously-issued compliance certificate."""
+        from crs_forge.compliance.certificate_issuer import render_certificate_html
+
+        safe_id = Path(cert_id).name
+        cpath = _cert_store_dir() / f"{safe_id}.json"
+        if not cpath.is_file():
+            raise HTTPException(status_code=404, detail=f"Unknown certificate_id: {cert_id}")
+        cert_doc = json.loads(cpath.read_text(encoding="utf-8"))
+        return HTMLResponse(content=render_certificate_html(cert_doc))
+
+    @application.get("/api/v1/compliance/badges/{cert_id}.svg")
+    def get_compliance_trust_badge_endpoint(cert_id: str) -> Response:
+        """Render an embeddable SVG trust badge for a previously-issued compliance certificate."""
+        from crs_forge.compliance.certificate_issuer import verify_compliance_certificate
+        from crs_forge.compliance.trust_badge import render_trust_badge_svg
+
+        safe_id = Path(cert_id).name
+        cpath = _cert_store_dir() / f"{safe_id}.json"
+        if not cpath.is_file():
+            raise HTTPException(status_code=404, detail=f"Unknown certificate_id: {cert_id}")
+        cert_doc = json.loads(cpath.read_text(encoding="utf-8"))
+        verified = verify_compliance_certificate(cert_doc, resolved_keys).valid
+        svg = render_trust_badge_svg(cert_doc, verified=verified)
+        return Response(content=svg, media_type="image/svg+xml")
+
+    # ------------------------------------------------------------------
+    # Phase 24 — Cursor & VS Code Vibe-Coder Shield Engine
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/editor/vibe-shield")
+    def editor_vibe_shield_endpoint(payload: VibeShieldRequest) -> dict[str, Any]:
+        """Run 1-second Vibe-Coder Shield analysis (and optional verified auto-fix) on in-memory editor content."""
+        from crs_forge.editor.vibe_shield import run_vibe_shield_on_content
+
+        report = run_vibe_shield_on_content(
+            file_path=payload.file_path,
+            content=payload.content,
+            auto_fix=payload.auto_fix,
+            raw_scope_json=payload.raw_scope_json,
+            trusted_public_keys=resolved_keys if payload.raw_scope_json else None,
+            audit_log_path=resolved_audit_path if payload.raw_scope_json else None,
+            approval_token=payload.approval_token,
+        )
+        return report.to_dict()
+
+    # ------------------------------------------------------------------
+    # Phase 25 — Autonomous PR Provenance (in-toto / OpenVEX) & Executive Portal
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/remediation/pr-attestation")
+    def create_pr_attestation_endpoint(payload: PRPatchAttestationRequest) -> dict[str, Any]:
+        """Generate an ECDSA P-256 signed in-toto v1 patch provenance attestation + OpenVEX advisory."""
+        from crs_forge.remediation.pr_bot import issue_pr_patch_attestation
+
+        return issue_pr_patch_attestation(
+            repo_full_name=payload.repo_full_name,
+            pr_number=payload.pr_number,
+            head_sha=payload.head_sha,
+            file_path=payload.file_path,
+            original_content=payload.original_content,
+            patched_content=payload.patched_content,
+            fixed_rules=payload.fixed_rules,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+            guard_audit_hash=payload.guard_audit_hash,
+        )
+
+    @application.post("/api/v1/remediation/pr-attestation/verify")
+    def verify_pr_attestation_endpoint(payload: VerifyPRAttestationRequest) -> dict[str, Any]:
+        """Verify an ECDSA P-256 signed in-toto v1 PR patch provenance attestation."""
+        from crs_forge.remediation.pr_bot import verify_pr_patch_attestation
+
+        res = verify_pr_patch_attestation(payload.provenance_envelope, resolved_keys)
+        return res.to_dict()
+
+    @application.get("/api/v1/executive/summary")
+    def executive_summary_endpoint() -> dict[str, Any]:
+        """Return the JSON executive fleet security posture, ROI, and compliance summary."""
+        from crs_forge.remediation.executive_portal import compute_executive_posture_summary
+
+        saas_db = resolved_db_path.with_name("saas_control_plane.sqlite3")
+        cert_dir = resolved_audit_path.parent / "issued_certificates"
+        return compute_executive_posture_summary(
+            saas_db_path=saas_db,
+            certificates_dir=cert_dir,
+            audit_log_path=resolved_audit_path,
+        )
+
+    @application.get("/api/v1/executive/portal.html", response_class=HTMLResponse)
+    def executive_portal_html_endpoint() -> HTMLResponse:
+        """Render the printable executive security posture and compliance HTML portal."""
+        from crs_forge.remediation.executive_portal import (
+            compute_executive_posture_summary,
+            render_executive_portal_html,
+        )
+
+        saas_db = resolved_db_path.with_name("saas_control_plane.sqlite3")
+        cert_dir = resolved_audit_path.parent / "issued_certificates"
+        summary = compute_executive_posture_summary(
+            saas_db_path=saas_db,
+            certificates_dir=cert_dir,
+            audit_log_path=resolved_audit_path,
+        )
+        return HTMLResponse(content=render_executive_portal_html(summary))
+
+    # ------------------------------------------------------------------
+    # Phase 26 — CycloneDX 1.5 Signed SBOM, Zero-Day CVE Radar & Watchtower
+    # ------------------------------------------------------------------
+
+    @application.post("/api/v1/sbom/generate")
+    def generate_sbom_endpoint(payload: GenerateSbomRequest) -> dict[str, Any]:
+        """Generate an ECDSA P-256 signed CycloneDX v1.5 SBOM for a workspace."""
+        from crs_forge.sbom.cyclonedx_sbom import generate_signed_cyclonedx_sbom
+
+        return generate_signed_cyclonedx_sbom(
+            workspace_dir=payload.workspace_dir,
+            project_id=payload.project_id,
+            repo_full_name=payload.repo_full_name,
+            key_id=payload.key_id,
+            private_key_path=payload.private_key_path,
+        )
+
+    @application.post("/api/v1/sbom/verify")
+    def verify_sbom_endpoint(payload: VerifySbomRequest) -> dict[str, Any]:
+        """Cryptographically verify an ECDSA P-256 signed CycloneDX v1.5 SBOM."""
+        from crs_forge.sbom.cyclonedx_sbom import verify_signed_cyclonedx_sbom
+
+        res = verify_signed_cyclonedx_sbom(payload.sbom_envelope, resolved_keys)
+        return res.to_dict()
+
+    @application.post("/api/v1/sbom/cve-radar")
+    def cve_radar_endpoint(payload: CveRadarRequest) -> dict[str, Any]:
+        """Evaluate zero-day CVE blast radius across signed SBOMs and OpenVEX advisories."""
+        from crs_forge.sbom.cve_radar import evaluate_zero_day_blast_radius
+
+        return evaluate_zero_day_blast_radius(
+            sbom_envelopes=payload.sbom_envelopes,
+            cve_id=payload.cve_id,
+            ecosystem=payload.ecosystem,
+            package_name=payload.package_name,
+            fixed_version=payload.fixed_version,
+            severity=payload.severity,
+            summary=payload.summary,
+            trusted_public_keys=resolved_keys if resolved_keys else None,
+            openvex_docs=payload.openvex_docs,
+        )
+
+    @application.post("/api/v1/watchtower/evaluate")
+    def watchtower_evaluate_endpoint(payload: WatchtowerEvaluateRequest) -> dict[str, Any]:
+        """Run Continuous Compliance Watchtower across certificates, audit ledger, and CVE radar."""
+        from crs_forge.sbom.cve_radar import run_continuous_compliance_watchtower
+
+        cert_dir = _cert_store_dir()
+        return run_continuous_compliance_watchtower(
+            certificates_dir=cert_dir,
+            audit_log_path=resolved_audit_path,
+            radar_reports=payload.radar_reports,
+            expiry_warning_days=payload.expiry_warning_days,
+        )
 
     return application
 
