@@ -7,7 +7,7 @@
 [![Cryptography](https://img.shields.io/badge/Cryptography-ECDSA_P--256_%7C_RFC_6962-10B981?style=flat-square)](#system-architecture--6-layer-defense-matrix)
 [![Test Suite](https://img.shields.io/badge/Tests-96%2F96_Passing_(77_Pytest_%2B_19_CTest)-22C55E?style=flat-square)](#verification--test-suites)
 [![SARIF](https://img.shields.io/badge/Output-SARIF_v2.1.0-F59E0B?style=flat-square)](#quickstart--usage-guide)
-[![Live Deployment](https://img.shields.io/badge/Render-Live_Studio-6366F1?style=flat-square)](https://crs-forge-enterprise.onrender.com)
+[![Live Site](https://img.shields.io/badge/Live_Site-Wix_Headless-6366F1?style=flat-square)](https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/)
 
 **CRS-Forge** is a hybrid deterministic-and-agentic security platform that decouples **untrusted generative reasoning** from **fail-closed cryptographic policy enforcement**. Every repository read, AST slice, LLM prompt, and remediation patch is mediated through a native **C++17 ECDSA P-256 Guard kernel**, **multi-hop Abstract Syntax Tree (AST) dependency slicing**, and **tamper-evident hash-chained audit logs**.
 
@@ -17,13 +17,9 @@
 
 | Surface | URL | Purpose |
 | :--- | :--- | :--- |
-| **Landing & Research Portal** | https://crs-forge-enterprise.onrender.com/ | Live architecture overview, $N=450$ benchmark tables, and 6-layer security matrix |
-| **Studio Command Center** | https://crs-forge-enterprise.onrender.com/studio | Interactive campaign orchestration, live telemetry, and workspace controls |
-| **Operator Console** | https://crs-forge-enterprise.onrender.com/console | Session-scoped `X-API-Key` console, quickstart bootstrap, LLM fence tester, and SARIF/Patch inspector |
-| **OpenAPI / Swagger UI** | https://crs-forge-enterprise.onrender.com/docs | Interactive REST API schema and endpoint explorer |
-| **Liveness Health Check** | https://crs-forge-enterprise.onrender.com/health/live | Container health and uptime verification endpoint |
-
-> **Note:** If your Render dashboard assigned a unique service subdomain suffix (e.g., `crs-forge-enterprise-xxxx.onrender.com`), update the base URL above to match your active Render service URL.
+| **Live Web Portal (Wix Headless)** | https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/ | Live architecture overview, $N=450$ benchmark tables, and interactive nonce fence tester |
+| **Interactive Operator Console** | https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/#console | Session-scoped `X-API-Key` bridge to local FastAPI (`/health/live`, `/api/v1/campaigns`, `/api/v1/llm/fence-check`) |
+| **Local FastAPI & Studio Bridge** | `http://127.0.0.1:8000` (`/studio`, `/console`, `/docs`) | Local C++17 Guard + FastAPI backend started via `uvicorn crs_forge.api:app` |
 
 ---
 
