@@ -1,0 +1,62 @@
+\section{Experimental Evaluation}
+\label{sec:evaluation}
+
+We evaluate \textsc{CRS-Forge} across two complementary dimensions: (i) multi-hop workspace context retrieval and token compression across $N=450$ paired trials ($60$ multi-subsystem tasks and $30$ real-repository tasks $\times 5$ repeated runs under a strict $4{,}096$-token budget), and (ii) deterministic cryptographic scope enforcement and adversarial resistance across both the Python workspace boundary and the C++17 Guard FFI kernel.
+
+\subsection{Context Compression \& Multi-Hop Retrieval Accuracy}
+Table~\ref{tab:retrieval} compares \textsc{CRS-Forge} against a graph-ablated variant (\textit{CRS w/o Graph}), full repository concatenation (\textit{Naive Cat}), lexical search (\textit{Ripgrep}), and fixed-window chunk retrieval (\textit{Chunk-RAG}). \textsc{CRS-Forge} reduces prompt token footprint by $92.9 \pm 4.1\%$ ($3{,}681 \pm 91$ vs.\ $114{,}189$ tokens) while achieving a Mean Reciprocal Rank (MRR) of $0.900 \pm 0.291$ ($2.25\times$ lexical search and $10.2\times$ Chunk-RAG).
+
+\begin{table*}[t]
+\centering
+\caption{End-to-End Context Retrieval, Token Compression, and Resource Overhead ($N=450$ paired trials, budget $=4{,}096$ tokens).}
+\label{tab:retrieval}
+\begin{tabular}{lcccccc}
+\toprule
+Method & Cold Lat. (ms) $\downarrow$ & Tokens $\downarrow$ & Token Red. $\uparrow$ & Recall@10 $\uparrow$ & MRR $\uparrow$ & Peak RSS (MB) $\downarrow$ \\
+\midrule
+CRS Forge (--workspace) & $76.48 \pm 87.67$ & $3681 \pm 91$ & $92.9 \pm 4.1\%$ & $0.661 \pm 0.355$ & $0.900 \pm 0.291$ & $4.43 \pm 4.99$ \\
+Ablation: CRS w/o Graph & $12.77 \pm 11.73$ & $3503 \pm 394$ & $93.0 \pm 4.1\%$ & $0.407 \pm 0.395$ & $0.510 \pm 0.456$ & $0.77 \pm 1.00$ \\
+Naive Cat (Full Dump) & $9.38 \pm 4.28$ & $114189 \pm 109226$ & $0.0 \pm 0.0\%$ & $0.038 \pm 0.126$ & $0.063 \pm 0.183$ & $0.27 \pm 0.30$ \\
+Ripgrep (Lexical) & $8.94 \pm 6.01$ & $33672 \pm 39403$ & $77.9 \pm 8.0\%$ & $0.394 \pm 0.416$ & $0.400 \pm 0.447$ & $0.75 \pm 0.98$ \\
+Chunk-RAG (Vector) & $14.72 \pm 13.16$ & $34965 \pm 40782$ & $77.4 \pm 8.4\%$ & $0.094 \pm 0.178$ & $0.088 \pm 0.191$ & $0.32 \pm 0.36$ \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:multihop} isolates performance across task complexity tiers. Removing AST import-graph propagation (\textit{CRS w/o Graph}) degrades two-hop recall from $0.655$ to $0.271$ ($-58.6\%$) and three-hop architectural recall from $0.500$ to $0.113$ ($-77.4\%$), yielding a large non-parametric effect size (Cliff's $\delta = +0.600$, two-sided Wilcoxon signed-rank $p = 1.34 \times 10^{-37}$).
+
+\begin{table}[t]
+\centering
+\caption{Multi-Hop Recall@10 Breakdown and Non-Parametric Significance vs.\ \textsc{CRS-Forge}.}
+\label{tab:multihop}
+\begin{tabular}{lcccc}
+\toprule
+Method & Tier-1 & Tier-2 & Tier-3 & Cliff's $\delta$ ($p$-val) \\
+\midrule
+\textbf{CRS Forge (\texttt{--workspace})} & $0.786$ & $\mathbf{0.655}$ & $\mathbf{0.500}$ & --- \\
+Ablation: CRS w/o Graph & $0.821$ & $0.271$ & $0.113$ & $+0.600$ ($1.34\text{e-}37$) \\
+Ripgrep (Lexical) & $\mathbf{0.929}$ & $0.148$ & $0.163$ & $+0.400$ ($8.57\text{e-}25$) \\
+Chunk-RAG (Vector) & $0.036$ & $0.099$ & $0.163$ & $+0.733$ ($2.55\text{e-}57$) \\
+Naive Cat (Full Dump) & $0.036$ & $0.009$ & $0.100$ & $+0.900$ ($5.08\text{e-}65$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Cryptographic Scope Governance \& Adversarial Hardening}
+Table~\ref{tab:security} summarizes adversarial boundary testing across the discovery scanner and the C++17 Guard FFI engine ($200$ timed authorization evaluations and $64$ mutated adversarial payloads covering tampered ECDSA P-256 signatures, expired scope TTLs, revoked keys, and out-of-scope file traversals). The C++17 Guard enforces decisions at $p_{50} = 557.15\,\mu\text{s}$ ($p_{95} = 672.30\,\mu\text{s}$, $1{,}748\text{ ops/s}$) with $0/64$ escapes.
+
+\begin{table}[t]
+\centering
+\caption{Defense-in-Depth Boundary Enforcement and C++17 Guard Adversarial Fuzzing Results.}
+\label{tab:security}
+\begin{tabular}{llcc}
+\toprule
+Defense Layer & Attack / Boundary Vector & Blocked / Total & Leakage / Escapes \\
+\midrule
+Workspace Scanner & Relative \& Traversal Exclusions (\texttt{excluded\_targets}) & $2 / 2$ ($100\%$) & $0$ \\
+Workspace Scanner & Credential \& Key Artifacts (\texttt{.env}, \texttt{.pem}, \texttt{.key}) & $3 / 3$ ($100\%$) & $0$ \\
+Workspace Scanner & Symlink \& Out-of-Root Containment & Fail-Closed & $0$ \\
+C++17 Guard FFI & Adversarial Fuzzing (Tampered ECDSA, TTL, Revocation) & $64 / 64$ ($100\%$) & $\mathbf{0}$ \\
+\bottomrule
+\end{tabular}
+\end{table}

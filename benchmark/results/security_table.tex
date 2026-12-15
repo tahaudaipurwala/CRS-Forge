@@ -1,0 +1,10 @@
+\begin{tabular}{llcc}
+\toprule
+Defense Layer & Attack / Boundary Vector & Blocked / Total & Leakage / Escapes \\
+\midrule
+Workspace Scanner & Relative \& Traversal Exclusions (\texttt{excluded\_targets}) & $2 / 2$ ($100\%$) & $0$ \\
+Workspace Scanner & Credential \& Key Artifacts (\texttt{.env}, \texttt{.pem}, \texttt{.key}) & $3 / 3$ ($100\%$) & $0$ \\
+Workspace Scanner & Symlink \& Out-of-Root Containment & Fail-Closed & $0$ \\
+C++17 Guard FFI & Adversarial Fuzzing (Tampered ECDSA, TTL, Revocation) & $64 / 64$ ($100\%$) & $\mathbf{0}$ \\
+\bottomrule
+\end{tabular}

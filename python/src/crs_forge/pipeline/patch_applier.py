@@ -154,6 +154,35 @@ class PatchRollbackResult:
     error: str | None = None
 
 
+
+_SAFE_CAMPAIGN_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def _sanitize_campaign_id(campaign_id: str) -> str:
+    cid = str(campaign_id or "").strip()
+    if not cid or cid in {".", ".."} or not _SAFE_CAMPAIGN_ID_RE.match(cid):
+        raise ValueError(f"Invalid or unsafe campaign_id: {campaign_id!r}")
+    return cid
+
+
+def _ensure_no_symlink_and_contained(
+    path_obj: Path,
+    *,
+    label: str,
+    allowed_root: Path | None = None,
+) -> Path:
+    if path_obj.is_symlink():
+        raise ValueError(f"Refusing symlink for {label}: {path_obj}")
+    resolved = path_obj.resolve()
+    if allowed_root is not None:
+        root_resolved = allowed_root.resolve()
+        if not resolved.is_relative_to(root_resolved):
+            raise ValueError(
+                f"{label} ({resolved}) escapes authorized root ({root_resolved})."
+            )
+    return resolved
+
+
 class ControlledPatchApplier:
     """Applies verified patches with pre/post SHA-256 checks, backup snapshots, and atomic rollback."""
 
@@ -170,7 +199,7 @@ class ControlledPatchApplier:
         regression_passed: bool = False,
         campaign_id: str = "manual-apply",
     ) -> PatchApplyResult:
-        resolved_target = target_file.resolve()
+        resolved_target = _ensure_no_symlink_and_contained(target_file, label='target_file')
         if not resolved_target.is_file():
             raise FileNotFoundError(f"Target file does not exist: {resolved_target}")
 
@@ -195,7 +224,11 @@ class ControlledPatchApplier:
         if resolved_target.suffix == ".py":
             ast.parse(patched_text, filename=str(resolved_target))
 
-        backup_dir = self._backup_root / campaign_id
+        safe_cid = _sanitize_campaign_id(campaign_id)
+        backup_root_resolved = self._backup_root.resolve()
+        backup_dir = (backup_root_resolved / safe_cid).resolve()
+        if not backup_dir.is_relative_to(backup_root_resolved):
+            raise ValueError(f"Backup directory escapes backup root: {backup_dir}")
         backup_dir.mkdir(parents=True, exist_ok=True)
         backup_path = backup_dir / f"{resolved_target.name}.{actual_base_sha[:12]}.bak"
         shutil.copy2(resolved_target, backup_path)
@@ -330,6 +363,8 @@ def verify_release_attestation(
     if verify_disk_hashes:
         for entry in attestation.get("patch_manifest", []):
             target = Path(str(entry["target_file"]))
+            if target.is_symlink():
+                return False, f"Attested target is a symlink (forbidden): {target}"
             if not target.is_file():
                 return False, f"Attested target missing on disk: {target}"
             disk_sha = sha256_file(target)
@@ -482,10 +517,16 @@ def rollback_attested_manifest_entry(
     expected_patched_sha256: str,
     expected_base_sha256: str,
     force: bool = False,
+    workspace_root: Path | None = None,
+    backup_root: Path | None = None,
 ) -> PatchRollbackResult:
     """Restores a single target file from its pre-image backup after verifying SHA-256 hashes."""
-    resolved_target = target_file.resolve()
-    resolved_backup = backup_file.resolve()
+    resolved_target = _ensure_no_symlink_and_contained(
+        target_file, label="target_file", allowed_root=workspace_root
+    )
+    resolved_backup = _ensure_no_symlink_and_contained(
+        backup_file, label="backup_file", allowed_root=backup_root
+    )
 
     if not resolved_backup.is_file():
         raise FileNotFoundError(f"Backup snapshot not found: {resolved_backup}")

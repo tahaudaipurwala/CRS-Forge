@@ -1,0 +1,42 @@
+{
+  "CRS Forge (--workspace)": {
+    "cold_latency_ms": "76.48 \u00b1 87.67",
+    "tokens_emitted": "3681 \u00b1 91",
+    "token_reduction_pct": "92.9 \u00b1 4.1",
+    "recall_at_10": "0.661 \u00b1 0.355",
+    "mrr": "0.900 \u00b1 0.291",
+    "peak_rss_mb": "4.43 \u00b1 4.99"
+  },
+  "Ablation: CRS w/o Graph": {
+    "cold_latency_ms": "12.77 \u00b1 11.73",
+    "tokens_emitted": "3503 \u00b1 394",
+    "token_reduction_pct": "93.0 \u00b1 4.1",
+    "recall_at_10": "0.407 \u00b1 0.395",
+    "mrr": "0.510 \u00b1 0.456",
+    "peak_rss_mb": "0.77 \u00b1 1.00"
+  },
+  "Naive Cat (Full Dump)": {
+    "cold_latency_ms": "9.38 \u00b1 4.28",
+    "tokens_emitted": "114189 \u00b1 109226",
+    "token_reduction_pct": "0.0 \u00b1 0.0",
+    "recall_at_10": "0.038 \u00b1 0.126",
+    "mrr": "0.063 \u00b1 0.183",
+    "peak_rss_mb": "0.27 \u00b1 0.30"
+  },
+  "Ripgrep (Lexical)": {
+    "cold_latency_ms": "8.94 \u00b1 6.01",
+    "tokens_emitted": "33672 \u00b1 39403",
+    "token_reduction_pct": "77.9 \u00b1 8.0",
+    "recall_at_10": "0.394 \u00b1 0.416",
+    "mrr": "0.400 \u00b1 0.447",
+    "peak_rss_mb": "0.75 \u00b1 0.98"
+  },
+  "Chunk-RAG (Vector)": {
+    "cold_latency_ms": "14.72 \u00b1 13.16",
+    "tokens_emitted": "34965 \u00b1 40782",
+    "token_reduction_pct": "77.4 \u00b1 8.4",
+    "recall_at_10": "0.094 \u00b1 0.178",
+    "mrr": "0.088 \u00b1 0.191",
+    "peak_rss_mb": "0.32 \u00b1 0.36"
+  }
+}

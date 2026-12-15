@@ -7,7 +7,7 @@ import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, TextIO
+from typing import Any, Iterator, TextIO
 
 from crs_forge.bridge.guard_client import GuardClient
 from crs_forge.models.guard_contracts import (
@@ -16,23 +16,28 @@ from crs_forge.models.guard_contracts import (
     TrustZone,
 )
 
+MAX_MCP_MESSAGE_BYTES = 1_048_576  # 1 MiB strict frame limit
+
 _DANGEROUS_SHELL_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("REMOTE_PIPE_EXECUTION", re.compile(r"\b(curl|wget)\b.*\|\s*(sh|bash|zsh|pwsh|python)", re.I)),
+    ("REMOTE_PIPE_EXECUTION", re.compile(r"\b(curl|wget)\b.*\|\s*(sh|bash|zsh|pwsh|powershell|python\d?)", re.I)),
     ("DESTRUCTIVE_RM_RF", re.compile(r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*f\b", re.I)),
-    ("POWERSHELL_ENCODED_OR_IEX", re.compile(r"\b(Invoke-Expression|iex\b|-EncodedCommand)\b", re.I)),
+    ("POWERSHELL_ENCODED_OR_IEX", re.compile(r"\b(Invoke-Expression|iex\b|-EncodedCommand|-enc\b)", re.I)),
     ("REVERSE_SHELL_NETCAT", re.compile(r"\b(nc|ncat|netcat)\b.*\s-e\s", re.I)),
-    ("PRIVILEGE_ESCALATION_SUDO", re.compile(r"^\s*(sudo|su|chmod\s+777)\b", re.I)),
-    ("CREDENTIAL_ENV_DUMP", re.compile(r"\b(printenv|env\b|cat\s+.*\.env)\b", re.I)),
+    ("PRIVILEGE_ESCALATION_SUDO", re.compile(r"(?:^|[;&|]\s*)(sudo|su|chmod\s+777|chown\s+root)\b", re.I)),
+    ("CREDENTIAL_ENV_DUMP", re.compile(r"\b(printenv|env\b|cat\s+.*\.env|type\s+.*\.env)\b", re.I)),
+    ("SUBSHELL_OR_EVAL_EXEC", re.compile(r"(\$\([^)]+\)|`[^`]+`|\beval\s+|\bbase64\s+-d\b)", re.I)),
 ]
 
 _SENSITIVE_PATH_PATTERNS: list[re.Pattern[str]] = [
-    re.compile(r"(^|/)\.env($|\.)", re.I),
-    re.compile(r"\.(pem|key|p12|pfx|keystore)$", re.I),
-    re.compile(r"(^|/)(id_rsa|id_ed25519|credentials\.json|secrets\.ya?ml)$", re.I),
+    re.compile(r"(^|[\\/])\.env($|\.)", re.I),
+    re.compile(r"\.(pem|key|p12|pfx|keystore|jks)$", re.I),
+    re.compile(r"(^|[\\/])(id_rsa|id_ed25519|id_ecdsa|credentials\.json|secrets\.ya?ml|\.npmrc|\.pypirc|\.netrc)$", re.I),
 ]
 
 _WRITE_TOOL_KEYWORDS = ("write", "edit", "patch", "replace", "create", "delete", "remove", "apply")
 _SHELL_TOOL_KEYWORDS = ("bash", "shell", "exec", "terminal", "command", "run_cmd", "subprocess")
+_PATH_ARG_KEYS = frozenset({"path", "file_path", "filepath", "target", "uri", "file", "filename", "cwd"})
+_CMD_ARG_KEYS = frozenset({"command", "cmd", "script", "shell_command"})
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,24 @@ class MCPInterceptDecision:
         return asdict(self)
 
 
+def _iter_nested_strings(obj: Any, depth: int = 0) -> Iterator[tuple[str | None, str]]:
+    """Safely yields (key_name, string_value) pairs up to depth 8."""
+    if depth > 8:
+        return
+    if isinstance(obj, str):
+        yield None, obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            k_str = str(k)
+            if isinstance(v, str):
+                yield k_str, v
+            else:
+                yield from _iter_nested_strings(v, depth + 1)
+    elif isinstance(obj, (list, tuple)):
+        for item in obj:
+            yield from _iter_nested_strings(item, depth + 1)
+
+
 def _uri_to_local_path(uri_or_path: str, workspace_root: Path) -> str:
     raw = uri_or_path.strip()
     if raw.lower().startswith("file://"):
@@ -57,17 +80,49 @@ def _uri_to_local_path(uri_or_path: str, workspace_root: Path) -> str:
         path_part = urllib.parse.unquote(parsed.path)
         if re.match(r"^/[A-Za-z]:/", path_part):
             path_part = path_part[1:]
-        return Path(path_part).as_posix()
-    candidate = Path(raw)
-    if candidate.is_absolute():
-        return candidate.as_posix()
-    return (workspace_root / candidate).as_posix()
+        candidate = Path(path_part)
+    else:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = workspace_root / candidate
+    return candidate.resolve(strict=False).as_posix()
+
+
+def _resolve_and_verify_contained_path(uri_or_path: str, workspace_root: Path) -> tuple[bool, str, str]:
+    """Resolves URI/path, blocks symlinks, and enforces strict containment within workspace_root."""
+    raw = uri_or_path.strip()
+    if raw.lower().startswith("file://"):
+        parsed = urllib.parse.urlparse(raw)
+        path_part = urllib.parse.unquote(parsed.path)
+        if re.match(r"^/[A-Za-z]:/", path_part):
+            path_part = path_part[1:]
+        candidate = Path(path_part)
+    else:
+        candidate = Path(raw)
+        if not candidate.is_absolute():
+            candidate = workspace_root / candidate
+
+    if candidate.is_symlink():
+        return False, candidate.as_posix(), f"Symlink target forbidden by MCP firewall: {candidate}"
+
+    resolved = candidate.resolve(strict=False)
+    resolved_posix = resolved.as_posix()
+    if not resolved.is_relative_to(workspace_root):
+        return (
+            False,
+            resolved_posix,
+            f"Path traversal blocked: {resolved_posix} escapes workspace root {workspace_root.as_posix()}",
+        )
+    return True, resolved_posix, ""
 
 
 def _extract_path_from_args(arguments: dict[str, Any]) -> str | None:
     for key in ("path", "file_path", "filepath", "target", "uri", "file", "filename", "cwd"):
         val = arguments.get(key)
         if isinstance(val, str) and val.strip():
+            return val.strip()
+    for key, val in _iter_nested_strings(arguments):
+        if key in _PATH_ARG_KEYS and val.strip():
             return val.strip()
     return None
 
@@ -76,6 +131,9 @@ def _extract_command_from_args(arguments: dict[str, Any]) -> str | None:
     for key in ("command", "cmd", "script", "shell_command"):
         val = arguments.get(key)
         if isinstance(val, str) and val.strip():
+            return val.strip()
+    for key, val in _iter_nested_strings(arguments):
+        if key in _CMD_ARG_KEYS and val.strip():
             return val.strip()
     return None
 
@@ -185,7 +243,6 @@ class MCPGuardProxy:
         if not isinstance(params, dict):
             params = {}
 
-        # Read-only discovery/handshake methods
         if method in {"initialize", "tools/list", "resources/list", "prompts/list"}:
             dec = MCPInterceptDecision(
                 allowed=True,
@@ -200,7 +257,7 @@ class MCPGuardProxy:
             return dec, {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "result": {"allowed": True, "guard": "CRS-Forge MCP Firewall v1.0"},
+                "result": {"allowed": True, "guard": "CRS-Forge MCP Firewall v1.1"},
             }
 
         if method == "resources/read":
@@ -216,7 +273,18 @@ class MCPGuardProxy:
                 )
                 return dec, self._jsonrpc_deny(req_id, dec)
 
-            target_path = _uri_to_local_path(uri, self.workspace_root)
+            contained, target_path, contain_err = _resolve_and_verify_contained_path(uri, self.workspace_root)
+            if not contained:
+                dec = MCPInterceptDecision(
+                    allowed=False,
+                    method=method,
+                    tool_or_uri=uri,
+                    resolved_target=target_path,
+                    operation=OperationCategory.CODE_REVIEW.value,
+                    reason=contain_err,
+                )
+                return dec, self._jsonrpc_deny(req_id, dec)
+
             for pat in _SENSITIVE_PATH_PATTERNS:
                 if pat.search(target_path):
                     dec = MCPInterceptDecision(
@@ -256,26 +324,56 @@ class MCPGuardProxy:
 
             tool_lower = tool_name.lower()
             cmd_str = _extract_command_from_args(arguments)
+            nested_strings = list(_iter_nested_strings(arguments))
+
             if cmd_str is not None or any(k in tool_lower for k in _SHELL_TOOL_KEYWORDS):
-                inspect_text = cmd_str or json.dumps(arguments, sort_keys=True)
-                for rule_name, pat in _DANGEROUS_SHELL_PATTERNS:
-                    if pat.search(inspect_text):
+                texts_to_check = [s for _, s in nested_strings]
+                if cmd_str:
+                    texts_to_check.append(cmd_str)
+                for inspect_text in texts_to_check:
+                    for rule_name, pat in _DANGEROUS_SHELL_PATTERNS:
+                        if pat.search(inspect_text):
+                            dec = MCPInterceptDecision(
+                                allowed=False,
+                                method=method,
+                                tool_or_uri=tool_name,
+                                resolved_target=self.workspace_root.as_posix(),
+                                operation=OperationCategory.STATIC_ANALYSIS.value,
+                                reason=f"Blocked dangerous shell execution ({rule_name}) in MCP tool {tool_name!r}.",
+                            )
+                            return dec, self._jsonrpc_deny(req_id, dec)
+
+            # Check every nested argument string for sensitive path patterns
+            for _, arg_val in nested_strings:
+                for pat in _SENSITIVE_PATH_PATTERNS:
+                    if pat.search(arg_val):
                         dec = MCPInterceptDecision(
                             allowed=False,
                             method=method,
                             tool_or_uri=tool_name,
-                            resolved_target=self.workspace_root.as_posix(),
-                            operation=OperationCategory.STATIC_ANALYSIS.value,
-                            reason=f"Blocked dangerous shell execution ({rule_name}) in MCP tool {tool_name!r}.",
+                            resolved_target=arg_val,
+                            operation=OperationCategory.CODE_REVIEW.value,
+                            reason=f"Sensitive credential/secret reference blocked in MCP tool {tool_name!r}.",
                         )
                         return dec, self._jsonrpc_deny(req_id, dec)
 
             raw_target = _extract_path_from_args(arguments)
-            resolved_target = (
-                _uri_to_local_path(raw_target, self.workspace_root)
-                if raw_target
-                else self.workspace_root.as_posix()
-            )
+            if raw_target:
+                contained, resolved_target, contain_err = _resolve_and_verify_contained_path(
+                    raw_target, self.workspace_root
+                )
+                if not contained:
+                    dec = MCPInterceptDecision(
+                        allowed=False,
+                        method=method,
+                        tool_or_uri=tool_name,
+                        resolved_target=resolved_target,
+                        operation=OperationCategory.CODE_REVIEW.value,
+                        reason=contain_err,
+                    )
+                    return dec, self._jsonrpc_deny(req_id, dec)
+            else:
+                resolved_target = self.workspace_root.as_posix()
 
             for pat in _SENSITIVE_PATH_PATTERNS:
                 if pat.search(resolved_target):
@@ -311,7 +409,6 @@ class MCPGuardProxy:
             )
             return dec, self._jsonrpc_allow(req_id, dec) if allowed else self._jsonrpc_deny(req_id, dec)
 
-        # Fail-closed on unknown/unrecognized MCP methods
         dec = MCPInterceptDecision(
             allowed=False,
             method=method,
@@ -329,9 +426,25 @@ class MCPGuardProxy:
         *,
         approval_token: str | None = None,
     ) -> list[MCPInterceptDecision]:
-        """Processes newline-delimited JSON-RPC 2.0 MCP messages over stdio."""
+        """Processes newline-delimited JSON-RPC 2.0 MCP messages over stdio with bounded frame size."""
         decisions: list[MCPInterceptDecision] = []
-        for raw_line in in_stream:
+        while True:
+            raw_line = in_stream.readline(MAX_MCP_MESSAGE_BYTES + 1)
+            if not raw_line:
+                break
+            if len(raw_line.encode("utf-8", errors="ignore")) > MAX_MCP_MESSAGE_BYTES:
+                # Drain remainder of oversized line
+                while raw_line and not raw_line.endswith("\n"):
+                    raw_line = in_stream.readline(65536)
+                err = {
+                    "jsonrpc": "2.0",
+                    "id": None,
+                    "error": {"code": -32600, "message": "MCP JSON-RPC frame exceeds 1 MiB limit."},
+                }
+                out_stream.write(json.dumps(err) + "\n")
+                out_stream.flush()
+                continue
+
             line = raw_line.strip()
             if not line:
                 continue

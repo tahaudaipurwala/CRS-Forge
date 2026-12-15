@@ -1,0 +1,11 @@
+\begin{tabular}{lcccccc}
+\toprule
+Method & Cold Lat. (ms) $\downarrow$ & Tokens $\downarrow$ & Token Red. $\uparrow$ & Recall@10 $\uparrow$ & MRR $\uparrow$ & Peak RSS (MB) $\downarrow$ \\
+\midrule
+CRS Forge (--workspace) & $76.48 \pm 87.67$ & $3681 \pm 91$ & $92.9 \pm 4.1\%$ & $0.661 \pm 0.355$ & $0.900 \pm 0.291$ & $4.43 \pm 4.99$ \\
+Ablation: CRS w/o Graph & $12.77 \pm 11.73$ & $3503 \pm 394$ & $93.0 \pm 4.1\%$ & $0.407 \pm 0.395$ & $0.510 \pm 0.456$ & $0.77 \pm 1.00$ \\
+Naive Cat (Full Dump) & $9.38 \pm 4.28$ & $114189 \pm 109226$ & $0.0 \pm 0.0\%$ & $0.038 \pm 0.126$ & $0.063 \pm 0.183$ & $0.27 \pm 0.30$ \\
+Ripgrep (Lexical) & $8.94 \pm 6.01$ & $33672 \pm 39403$ & $77.9 \pm 8.0\%$ & $0.394 \pm 0.416$ & $0.400 \pm 0.447$ & $0.75 \pm 0.98$ \\
+Chunk-RAG (Vector) & $14.72 \pm 13.16$ & $34965 \pm 40782$ & $77.4 \pm 8.4\%$ & $0.094 \pm 0.178$ & $0.088 \pm 0.191$ & $0.32 \pm 0.36$ \\
+\bottomrule
+\end{tabular}

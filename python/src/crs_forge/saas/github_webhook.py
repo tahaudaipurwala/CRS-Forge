@@ -31,6 +31,9 @@ def verify_github_signature(
     return hmac.compare_digest(expected, signature_header.strip())
 
 
+MAX_WEBHOOK_PAYLOAD_BYTES = 1_048_576  # 1 MiB strict cap
+
+
 def handle_github_webhook(
     *,
     control_plane: SaaSControlPlane,
@@ -41,20 +44,30 @@ def handle_github_webhook(
     workspace_dir: str | Path,
     auto_fix: bool = True,
 ) -> dict[str, Any]:
-    """Authenticates GitHub webhook payload and enqueues an async PR security job."""
-    payload = json.loads(raw_body.decode("utf-8"))
+    """Authenticates GitHub webhook payload (fail-closed, anti-enumeration) and enqueues a PR security job."""
+    if len(raw_body) > MAX_WEBHOOK_PAYLOAD_BYTES:
+        raise ValueError("GitHub webhook payload exceeds maximum allowed size (1 MiB).")
+    if not signature_header or not signature_header.startswith("sha256="):
+        raise TenantAuthError("Webhook authentication failed.")
+
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("Invalid UTF-8 JSON webhook payload.") from exc
+
+    if not isinstance(payload, dict):
+        raise ValueError("Webhook JSON root must be an object.")
+
     repo_obj = payload.get("repository") or {}
     repo_full_name = str(repo_obj.get("full_name", "")).strip()
     if not repo_full_name:
         raise ValueError("GitHub webhook payload missing repository.full_name.")
 
     repo_record = control_plane.lookup_repo(repo_full_name)
-    if repo_record is None:
-        raise TenantAuthError(f"Unregistered GitHub repository: {repo_full_name!r}")
-
-    secret = repo_record.get("webhook_secret") or default_webhook_secret
-    if not verify_github_signature(raw_body, signature_header, secret):
-        raise TenantAuthError("Invalid or missing GitHub X-Hub-Signature-256 signature.")
+    secret = (repo_record or {}).get("webhook_secret") or default_webhook_secret
+    sig_valid = verify_github_signature(raw_body, signature_header, secret)
+    if repo_record is None or not sig_valid:
+        raise TenantAuthError("Webhook authentication failed.")
 
     pr_number: int | None = None
     head_sha: str | None = None

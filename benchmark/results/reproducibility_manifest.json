@@ -1,0 +1,36 @@
+{
+  "platform": "Windows-10-10.0.26300-SP0",
+  "python_version": "3.10.11",
+  "processor": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+  "scanner_security": {
+    "authorized_files_admitted": 2,
+    "excluded_targets_blocked": 2,
+    "sensitive_artifacts_blocked": 3,
+    "symlink_escapes_blocked": 1,
+    "symlink_probe_active": true,
+    "leakage_count": 0
+  },
+  "cpp17_guard_benchmark": {
+    "suite": "CRS-Forge Phase 38 C++17 Guard Fuzz & Latency Benchmark",
+    "seed": 20261214,
+    "iterations": 200,
+    "allow_verdicts": 150,
+    "deny_verdicts": 50,
+    "latency_microseconds": {
+      "min_us": 466.4,
+      "p50_us": 557.15,
+      "mean_us": 572.084,
+      "p95_us": 672.295,
+      "p99_us": 879.386,
+      "max_us": 1282.9
+    },
+    "throughput_ops_per_sec": 1748.0,
+    "fuzzing": {
+      "total_cases": 64,
+      "fail_closed_blocked": 64,
+      "escape_count": 0,
+      "zero_escapes": true
+    },
+    "report_sha256": "1aa8d80b532d6ff37be7f24f407c491afeac849304bdb78c912e0ee4735f87a5"
+  }
+}
