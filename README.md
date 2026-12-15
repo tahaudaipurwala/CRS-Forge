@@ -9,7 +9,7 @@
 
 > **Latest Live Link:** [https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/](https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/)
 
-![CRS-Forge Live Showcase](showcase/section.png)
+![CRS-Forge Live Showcase](showcase/hero-preview.png)
 
 ---
 
@@ -59,3 +59,4 @@ crs-forge init --workspace .
 crs-forge scan --target src/ --hops 2
 crs-forge serve --host 127.0.0.1 --port 8000
 ```
+
