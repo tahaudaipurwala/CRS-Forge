@@ -55,17 +55,8 @@ def render_operator_console_html() -> str:
       border-bottom: 1px solid var(--hairline);
     }
 
-    .header h1 {
-      font-family: var(--font-serif);
-      font-size: 24px;
-      font-weight: 400;
-    }
-
-    .header p {
-      font-size: 13px;
-      color: var(--ink-muted);
-      margin-top: 2px;
-    }
+    .header h1 { font-family: var(--font-serif); font-size: 24px; font-weight: 400; }
+    .header p { font-size: 13px; color: var(--ink-muted); margin-top: 2px; }
 
     .pills { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
@@ -79,12 +70,7 @@ def render_operator_console_html() -> str:
       color: var(--gold);
     }
 
-    .grid-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 20px;
-      margin-bottom: 24px;
-    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
 
     .card {
       background: var(--bg-card);
@@ -103,13 +89,7 @@ def render_operator_console_html() -> str:
       border-bottom: 1px solid var(--hairline);
     }
 
-    .row-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
-
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
     .field { margin-bottom: 12px; }
 
     label {
@@ -153,14 +133,7 @@ def render_operator_console_html() -> str:
     }
 
     .btn:hover { border-color: var(--gold); }
-
-    .btn-lime {
-      background: var(--lime);
-      color: #10190E;
-      border-color: var(--lime);
-      font-weight: 700;
-    }
-
+    .btn-lime { background: var(--lime); color: #10190E; border-color: var(--lime); font-weight: 700; }
     .btn-sm { padding: 5px 12px; font-size: 12px; }
 
     pre {
@@ -185,17 +158,10 @@ def render_operator_console_html() -> str:
       margin: 14px 0;
     }
 
-    th, td {
-      text-align: left;
-      padding: 10px;
-      border-bottom: 1px solid var(--hairline);
-    }
-
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid var(--hairline); }
     th { color: var(--gold); font-size: 11px; text-transform: uppercase; }
 
-    @media (max-width: 960px) {
-      .grid-2, .row-2 { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 960px) { .grid-2, .row-2 { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
@@ -203,11 +169,12 @@ def render_operator_console_html() -> str:
     <header class="header">
       <div>
         <h1>CRS &amp; Forge &mdash; Operator Security Console</h1>
-        <p>C++17 CNG Cryptographic Guard + 6-Agent Defensive Cyber Reasoning System</p>
+        <p>C++17 CNG Cryptographic Guard + 6-Layer Hardened Defensive Cyber Reasoning System</p>
       </div>
       <div class="pills">
         <span class="pill">Guard Bridge: READY</span>
-        <span class="pill">Audit Chain: VERIFIED</span>
+        <span class="pill">6-Layer Shield: ACTIVE</span>
+        <input id="console-api-key" type="password" placeholder="Optional X-API-Key" style="width:170px;padding:6px 12px;border-radius:999px;font-size:11px;" onchange="setConsoleApiKey(this.value)" />
         <a class="btn btn-sm" href="/">Back to Studio Landing</a>
       </div>
     </header>
@@ -299,10 +266,24 @@ def render_operator_console_html() -> str:
   <script>
     let lastBoot = null;
 
+    function consoleHeaders(extra = {}) {
+      const headers = Object.assign({}, extra);
+      const key = sessionStorage.getItem('crs_api_key') || '';
+      if (key) headers['X-API-Key'] = key;
+      return headers;
+    }
+
+    function setConsoleApiKey(val) {
+      const trimmed = (val || '').trim();
+      if (trimmed) sessionStorage.setItem('crs_api_key', trimmed);
+      else sessionStorage.removeItem('crs_api_key');
+      refreshLedger();
+    }
+
     async function bootstrapDemoFields() {
       const out = document.getElementById('c-out');
       out.textContent = 'Provisioning ECDSA P-256 scope & sample repo...';
-      const res = await fetch('/api/v1/quickstart/bootstrap', { method: 'POST' });
+      const res = await fetch('/api/v1/quickstart/bootstrap', { method: 'POST', headers: consoleHeaders() });
       const data = await res.json();
       lastBoot = data;
       if (res.ok) {
@@ -321,7 +302,7 @@ def render_operator_console_html() -> str:
       out.textContent = 'Executing 6-agent guard-mediated campaign...';
       const res = await fetch('/api/v1/campaigns/run', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: consoleHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           correlation_id: document.getElementById('c-id').value,
           operator_id: document.getElementById('c-op').value,
@@ -346,7 +327,7 @@ def render_operator_console_html() -> str:
       const out = document.getElementById('f-out');
       const res = await fetch('/api/v1/llm/fence-check', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: consoleHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           file_path: document.getElementById('f-path').value,
           numbered_snippet: document.getElementById('f-code').value
@@ -356,30 +337,61 @@ def render_operator_console_html() -> str:
     }
 
     async function refreshLedger() {
-      const res = await fetch('/api/v1/campaigns');
+      const res = await fetch('/api/v1/campaigns', { headers: consoleHeaders() });
       const list = await res.json();
       const tbody = document.getElementById('ledger-body');
-      tbody.innerHTML = (Array.isArray(list) ? list : []).slice(0, 12).map(c => {
-        const cid = c.correlation_id || c.campaign_id || c.id;
-        return `<tr>
-          <td style="color:var(--lime);">${cid}</td>
-          <td>${c.project_id || '--'}</td>
-          <td>${c.status || 'COMPLETED'}</td>
-          <td>${c.finding_count ?? '--'}</td>
-          <td>
-            <button class="btn btn-sm" onclick="fetchArt('${cid}', 'sarif')">SARIF</button>
-            <button class="btn btn-sm" onclick="fetchArt('${cid}', 'patches')">Patches</button>
-          </td>
-        </tr>`;
-      }).join('');
+      tbody.replaceChildren();
+      for (const c of (Array.isArray(list) ? list : []).slice(0, 12)) {
+        const cid = String(c.correlation_id || c.campaign_id || c.id || '');
+        const tr = document.createElement('tr');
+
+        const tdId = document.createElement('td');
+        tdId.style.color = 'var(--lime)';
+        tdId.textContent = cid;
+
+        const tdProj = document.createElement('td');
+        tdProj.textContent = String(c.project_id || '--');
+
+        const tdStatus = document.createElement('td');
+        tdStatus.textContent = String(c.status || 'COMPLETED');
+
+        const tdFindings = document.createElement('td');
+        tdFindings.textContent = String(c.finding_count ?? '--');
+
+        const tdActions = document.createElement('td');
+        const btnSarif = document.createElement('button');
+        btnSarif.className = 'btn btn-sm';
+        btnSarif.textContent = 'SARIF';
+        btnSarif.addEventListener('click', () => fetchArt(cid, 'sarif'));
+
+        const btnPatches = document.createElement('button');
+        btnPatches.className = 'btn btn-sm';
+        btnPatches.style.marginLeft = '6px';
+        btnPatches.textContent = 'Patches';
+        btnPatches.addEventListener('click', () => fetchArt(cid, 'patches'));
+
+        tdActions.appendChild(btnSarif);
+        tdActions.appendChild(btnPatches);
+
+        tr.appendChild(tdId);
+        tr.appendChild(tdProj);
+        tr.appendChild(tdStatus);
+        tr.appendChild(tdFindings);
+        tr.appendChild(tdActions);
+        tbody.appendChild(tr);
+      }
     }
 
     async function fetchArt(cid, kind) {
       const out = document.getElementById('l-out');
-      const res = await fetch(`/api/v1/campaigns/${encodeURIComponent(cid)}/${kind}`);
+      const res = await fetch(`/api/v1/campaigns/${encodeURIComponent(cid)}/${kind}`, {
+        headers: consoleHeaders()
+      });
       out.textContent = JSON.stringify(await res.json(), null, 2);
     }
 
+    const savedConsoleKey = sessionStorage.getItem('crs_api_key');
+    if (savedConsoleKey) document.getElementById('console-api-key').value = savedConsoleKey;
     refreshLedger();
   </script>
 </body>

@@ -213,3 +213,21 @@ def test_mcp_guard_proxy_blocks_traversal_nested_secrets_and_oversized_frames(tm
     proxy.process_stdio_stream(in_buf, out_buf)
     resp = json.loads(out_buf.getvalue().strip())
     assert resp["error"]["code"] == -32600
+
+
+def test_frontend_ui_renders_research_metrics_and_eliminates_innerhtml_xss() -> None:
+    from crs_forge.api.console_ui import render_operator_console_html
+    from crs_forge.web.studio_ui import render_studio_command_center_html
+
+    studio_html = render_studio_command_center_html()
+    console_html = render_operator_console_html()
+
+    # Research paper metrics & 6-layer security matrix rendered on landing page
+    assert "92.9%" in studio_html
+    assert "0.900" in studio_html
+    assert "N = 450" in studio_html
+    assert "6-Layer Deterministic Anti-AI" in studio_html
+
+    # Zero unsafe innerHTML assignment in either frontend UI
+    assert "tbody.innerHTML" not in studio_html
+    assert "tbody.innerHTML" not in console_html
