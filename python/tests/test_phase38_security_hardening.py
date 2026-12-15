@@ -231,3 +231,28 @@ def test_frontend_ui_renders_research_metrics_and_eliminates_innerhtml_xss() -> 
     # Zero unsafe innerHTML assignment in either frontend UI
     assert "tbody.innerHTML" not in studio_html
     assert "tbody.innerHTML" not in console_html
+
+
+def test_cli_init_and_scan_quickstart_commands(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from crs_forge.cli.main import main as cli_main
+
+    ws = tmp_path / "quickstart_repo"
+    ws.mkdir()
+    (ws / "app.py").write_text(
+        "import subprocess\ndef run(cmd: str) -> None:\n    subprocess.run(cmd, shell=True)\n",
+        encoding="utf-8",
+    )
+    (ws / ".env").write_text("API_KEY=secret123\n", encoding="utf-8")
+
+    rc_init = cli_main(["init", "--workspace", str(ws), "--deny", ".env,secrets/**,*.pem"])
+    assert rc_init == 0
+    init_out = json.loads(capsys.readouterr().out)
+    assert init_out["status"] == "INITIALIZED"
+    assert (ws / ".crs-forge" / "scope.json").is_file()
+
+    sarif_path = ws / ".crs-forge" / "report.sarif"
+    rc_scan = cli_main(["scan", "--workspace", str(ws), "--out", str(sarif_path)])
+    assert rc_scan == 0
+    scan_out = json.loads(capsys.readouterr().out)
+    assert scan_out["status"] == "COMPLETED"
+    assert sarif_path.is_file()

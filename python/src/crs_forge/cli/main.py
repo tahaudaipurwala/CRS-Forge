@@ -2272,6 +2272,138 @@ def _cmd_benchmark_guard(args: argparse.Namespace) -> int:
     return 0 if report["fuzzing"]["zero_escapes"] else 1
 
 
+
+
+def _init_workspace_guard_artifacts(
+    workspace: str,
+    deny: str = ".env,secrets/**,*.pem",
+    project_id: str | None = None,
+    operator_id: str = "operator@crs-forge.local",
+    key_id: str = "crs-forge-local-key",
+    valid_days: int = 30,
+) -> dict[str, object]:
+    from crs_forge.cli.scope_signer import build_and_sign_scope, generate_ecdsa_p256_keypair
+    from crs_forge.models.guard_contracts import OperationCategory, TrustZone
+
+    ws = Path(workspace).resolve()
+    ws.mkdir(parents=True, exist_ok=True)
+    state_dir = ws / ".crs-forge"
+    state_dir.mkdir(parents=True, exist_ok=True)
+
+    priv_path = state_dir / "operator.pem"
+    trusted_path = state_dir / "trusted_keys.json"
+    scope_path = state_dir / "scope.json"
+    token_path = state_dir / "approval_token.txt"
+
+    generate_ecdsa_p256_keypair(
+        key_id=key_id,
+        private_key_path=priv_path,
+        trusted_keys_path=trusted_path,
+    )
+
+    approval_token = secrets.token_urlsafe(24)
+    token_path.write_text(approval_token, encoding="utf-8")
+
+    deny_items = [item.strip() for item in deny.split(",") if item.strip()]
+    excluded = [state_dir.as_posix()] + deny_items
+    proj = project_id or ws.name or "crs-forge-workspace"
+
+    signed_scope = build_and_sign_scope(
+        scope_id=f"scope-{proj[:24]}-{int(time.time())}",
+        owner_identity=operator_id,
+        authorized_project=proj,
+        trust_zone=TrustZone.ZONE_0_DEFENSIVE_DEV,
+        allowed_targets=[ws.as_posix()],
+        excluded_targets=excluded,
+        allowed_operations=[
+            OperationCategory.CODE_REVIEW,
+            OperationCategory.STATIC_ANALYSIS,
+            OperationCategory.DEPENDENCY_AUDIT,
+            OperationCategory.SAFE_VALIDATION_TEST,
+            OperationCategory.PATCH_GENERATION,
+            OperationCategory.REGRESSION_TEST,
+        ],
+        approved_by=operator_id,
+        approval_reference="CLI-INIT-LOCAL",
+        max_approved_tier=2,
+        approval_token=approval_token,
+        key_id=key_id,
+        private_key_path=priv_path,
+        valid_days=valid_days,
+    )
+    scope_path.write_text(json.dumps(signed_scope, indent=2) + "\n", encoding="utf-8")
+    return {
+        "status": "INITIALIZED",
+        "workspace": ws.as_posix(),
+        "project_id": proj,
+        "key_id": key_id,
+        "scope_path": scope_path.as_posix(),
+        "trusted_keys_path": trusted_path.as_posix(),
+        "excluded_targets": excluded,
+    }
+
+
+def _cmd_init(args: argparse.Namespace) -> int:
+    summary = _init_workspace_guard_artifacts(
+        workspace=args.workspace,
+        deny=args.deny,
+        project_id=args.project_id,
+        operator_id=args.operator_id,
+        key_id=args.key_id,
+        valid_days=args.valid_days,
+    )
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+def _cmd_scan(args: argparse.Namespace) -> int:
+    ws = Path(args.workspace).resolve()
+    state_dir = ws / ".crs-forge"
+    scope_path = Path(args.scope_file) if args.scope_file else (state_dir / "scope.json")
+    trusted_path = Path(args.trusted_keys) if args.trusted_keys else (state_dir / "trusted_keys.json")
+
+    if not scope_path.is_file() or not trusted_path.is_file():
+        _init_workspace_guard_artifacts(
+            workspace=str(ws),
+            deny=args.deny,
+            operator_id=args.operator_id,
+        )
+
+    token = args.approval_token
+    token_file = state_dir / "approval_token.txt"
+    if not token and token_file.is_file():
+        token = token_file.read_text(encoding="utf-8").strip()
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    corr_id = args.correlation_id or f"scan-{int(time.time())}"
+
+    forwarded = [
+        "run-campaign",
+        "--scope-file",
+        str(scope_path),
+        "--trusted-keys",
+        str(trusted_path),
+        "--operator-id",
+        args.operator_id,
+        "--workspace-dir",
+        str(ws),
+        "--correlation-id",
+        corr_id,
+        "--audit-log",
+        str(state_dir / "audit.jsonl"),
+        "--ops-log",
+        str(state_dir / "ops.jsonl"),
+        "--db-path",
+        str(state_dir / "campaigns.sqlite3"),
+        "--sarif-out",
+        str(out_path),
+    ]
+    if token:
+        forwarded.extend(["--approval-token", token])
+    return main(forwarded)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="crs-forge",
@@ -3297,6 +3429,33 @@ def build_parser() -> argparse.ArgumentParser:
     p_bg.add_argument("--fuzz-cases", type=int, default=48)
     p_bg.add_argument("--seed", type=int, default=20261214)
     p_bg.set_defaults(func=_cmd_benchmark_guard)
+
+    # ---- Ergonomic Quickstart Commands (init / scan) ----
+    p_init = subparsers.add_parser(
+        "init",
+        help="Initialize an ECDSA P-256 operator keypair, trusted key registry, and signed workspace scope.",
+    )
+    p_init.add_argument("--workspace", default=".")
+    p_init.add_argument("--deny", default=".env,secrets/**,*.pem")
+    p_init.add_argument("--project-id", default=None)
+    p_init.add_argument("--operator-id", default="operator@crs-forge.local")
+    p_init.add_argument("--key-id", default="crs-forge-local-key")
+    p_init.add_argument("--valid-days", type=int, default=30)
+    p_init.set_defaults(func=_cmd_init)
+
+    p_scan = subparsers.add_parser(
+        "scan",
+        help="Run a C++17 Guard-mediated workspace scan and export a SARIF v2.1.0 report.",
+    )
+    p_scan.add_argument("--workspace", default=".")
+    p_scan.add_argument("--out", default=".crs-forge/report.sarif")
+    p_scan.add_argument("--deny", default=".env,secrets/**,*.pem")
+    p_scan.add_argument("--scope-file", default=None)
+    p_scan.add_argument("--trusted-keys", default=None)
+    p_scan.add_argument("--operator-id", default="operator@crs-forge.local")
+    p_scan.add_argument("--approval-token", default=None)
+    p_scan.add_argument("--correlation-id", default=None)
+    p_scan.set_defaults(func=_cmd_scan)
 
     return parser
 
