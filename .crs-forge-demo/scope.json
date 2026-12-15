@@ -16,12 +16,12 @@
     "PATCH_GENERATION",
     "REGRESSION_TEST"
   ],
-  "valid_from_utc": "2026-12-14T09:16:10Z",
-  "valid_until_utc": "2026-12-15T10:16:10Z",
+  "valid_from_utc": "2026-12-14T10:01:31Z",
+  "valid_until_utc": "2026-12-15T11:01:31Z",
   "human_approval": {
     "approved_by": "taha.udaipurwala@crs-forge.local",
     "approval_reference": "CHG-2026-STUDIO",
-    "approved_at_utc": "2026-12-14T09:16:10Z",
+    "approved_at_utc": "2026-12-14T10:01:31Z",
     "max_approved_tier": 2,
     "approval_token_sha256": "a3462fa5723ce26aee7a3a40ab3c24cee999370a4406eaa949cccdbd41a7baa9"
   },
@@ -33,6 +33,6 @@
   "signature": {
     "algorithm": "ECDSA_P256_SHA256",
     "key_id": "studio-demo-root-01",
-    "signature_base64": "MEQCIGfEcToriq3gPyLZ1cl4OgqvHXvy6PgSIxp1Y1xOig7yAiB8LfMCYKzxoRMZZa3xONRLZzBSzP/Z2pxJGEzG3VM6Lg=="
+    "signature_base64": "MEQCIExL7yK3VHIuB1AVtiVoMWLZfPpO/OP0brb6AQqvQKNlAiA6Aft+4BzK55rj80jwEIfdHF+sW4v8BRCZ0+1W/xB2nw=="
   }
 }

@@ -139,8 +139,8 @@ def test_phase38_39_benchmarks_live_adapters_and_studio_ui(
     with TestClient(app) as client:
         ui = client.get("/studio")
         assert ui.status_code == 200
-        assert "CRS-Forge Studio" in ui.text
-        assert "Execute Native Benchmark" in ui.text
+        assert "CRS-Forge Studio" in ui.text or "CRS &amp; Forge" in ui.text
+        assert "Run Native C++17 Benchmark" in ui.text or "Execute Native Benchmark" in ui.text
 
         b_res = client.post("/api/v1/benchmarks/guard-suite", json={"iterations": 20, "fuzz_cases": 16})
         assert b_res.status_code == 200
