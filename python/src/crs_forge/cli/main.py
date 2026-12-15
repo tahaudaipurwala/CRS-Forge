@@ -2282,6 +2282,9 @@ def _init_workspace_guard_artifacts(
     key_id: str = "crs-forge-local-key",
     valid_days: int = 30,
 ) -> dict[str, object]:
+    import secrets
+    import time
+    from pathlib import Path
     from crs_forge.cli.scope_signer import build_and_sign_scope, generate_ecdsa_p256_keypair
     from crs_forge.models.guard_contracts import OperationCategory, TrustZone
 
@@ -2357,6 +2360,9 @@ def _cmd_init(args: argparse.Namespace) -> int:
 
 
 def _cmd_scan(args: argparse.Namespace) -> int:
+    import time
+    from pathlib import Path
+
     ws = Path(args.workspace).resolve()
     state_dir = ws / ".crs-forge"
     scope_path = Path(args.scope_file) if args.scope_file else (state_dir / "scope.json")
