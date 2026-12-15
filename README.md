@@ -1,5 +1,10 @@
 # CRS-Forge
 
+> **Latest Live Link:** [https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/](https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/)
+
+![CRS-Forge Live Showcase](showcase/hero-preview.png)
+
+
 [![Live Showcase](https://img.shields.io/badge/Live_Showcase-CRS--Forge_3D-10B981?style=for-the-badge)](https://headless-hjsudprrdla-tahaudaipurwala68-1411.wix-site-host.com/)
 [![C++17 Guard](https://img.shields.io/badge/C%2B%2B17_Guard-CNG_%2F_OpenSSL-00599C?style=for-the-badge&logo=cplusplus&logoColor=white)](#architecture)
 [![Tests](https://img.shields.io/badge/Tests-96%2F96_Passing-22C55E?style=for-the-badge)](#quickstart)
@@ -59,4 +64,5 @@ crs-forge init --workspace .
 crs-forge scan --target src/ --hops 2
 crs-forge serve --host 127.0.0.1 --port 8000
 ```
+
 
